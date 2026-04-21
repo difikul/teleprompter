@@ -1,0 +1,11 @@
+fastapi>=0.115,<0.120
+uvicorn[standard]>=0.32,<0.40
+sqlalchemy>=2.0.35,<2.1
+aiosqlite>=0.20,<0.22
+passlib[argon2]>=1.7.4,<2.0
+argon2-cffi>=23.1,<26.0
+email-validator>=2.2,<3.0
+slowapi>=0.1.9,<0.2
+itsdangerous>=2.2,<3.0
+pydantic>=2.10,<3.0
+pydantic-settings>=2.6,<3.0

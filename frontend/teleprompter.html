@@ -1,0 +1,2230 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teleprompter</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #12121a;
+  --surface-2: #1a1a26;
+  --border: #2a2a3a;
+  --text: #e8e8f0;
+  --text-dim: #6a6a80;
+  --accent: #00e5a0;
+  --accent-glow: rgba(0, 229, 160, 0.15);
+  --accent-dim: #00b87f;
+  --danger: #ff4466;
+  --danger-glow: rgba(255, 68, 102, 0.15);
+  --hint-color: #ffaa33;
+  --offscript: #ff6b6b;
+}
+
+html, body {
+  height: 100%;
+  font-family: 'Outfit', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+}
+
+/* ── Header ── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  z-index: 10;
+  gap: 12px;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.logo-icon {
+  width: 28px; height: 28px; background: var(--accent); border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--bg); font-size: 14px; font-weight: 700;
+}
+
+.controls {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
+}
+
+.btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; font-weight: 500;
+  cursor: pointer; transition: all 0.2s; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn-accent { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+.btn-accent:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--bg); }
+.btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn-danger:hover { background: #e63355; border-color: #e63355; color: #fff; }
+.btn-icon { padding: 7px 9px; font-size: 1rem; }
+.btn svg { width: 15px; height: 15px; fill: currentColor; }
+
+.header-select {
+  padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; cursor: pointer; outline: none;
+}
+.header-select:hover { border-color: var(--accent); }
+
+/* ── Main ── */
+.main { display: grid; grid-template-columns: 1fr; overflow: hidden; position: relative; }
+.main.split { grid-template-columns: 1fr 340px; }
+
+/* ── Prompter ── */
+.prompter-wrap { position: relative; overflow: hidden; }
+
+.prompter-overlay-top, .prompter-overlay-bottom {
+  position: absolute; left: 0; right: 0; height: 100px; z-index: 5; pointer-events: none;
+}
+.prompter-overlay-top { top: 0; background: linear-gradient(to bottom, var(--bg) 0%, transparent 100%); }
+.prompter-overlay-bottom { bottom: 0; background: linear-gradient(to top, var(--bg) 0%, transparent 100%); }
+
+.focus-line {
+  position: absolute; left: 0; right: 0; height: 3px;
+  background: var(--accent); opacity: 0.5; z-index: 6;
+  cursor: ns-resize; box-shadow: 0 0 20px var(--accent-glow); transition: opacity 0.2s;
+}
+.focus-line:hover { opacity: 0.8; }
+.focus-line::before {
+  content: '⬍'; position: absolute; right: 12px; top: -10px;
+  font-size: 10px; color: var(--accent); opacity: 0; transition: opacity 0.2s;
+}
+.focus-line:hover::before { opacity: 1; }
+
+.offscript-badge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: var(--offscript); color: #fff; padding: 6px 18px; border-radius: 20px;
+  font-size: 0.8rem; font-weight: 600; z-index: 8;
+  opacity: 0; transition: opacity 0.3s; pointer-events: none;
+}
+.offscript-badge.visible { opacity: 1; }
+
+.prompter {
+  height: 100%; overflow-y: auto; scroll-behavior: auto;
+  scrollbar-width: none; -ms-overflow-style: none;
+}
+.prompter::-webkit-scrollbar { display: none; }
+.prompter-content { padding: 35vh 60px 60vh 60px; max-width: 900px; margin: 0 auto; }
+
+.prompter-text {
+  font-size: 2.4rem; line-height: 1.65; font-weight: 400;
+  color: var(--text); letter-spacing: 0.01em; word-spacing: 0.05em; user-select: none;
+}
+
+.prompter-text .word {
+  display: inline; transition: background 0.15s, color 0.15s;
+  border-radius: 3px; padding: 1px 2px; margin: 0 -2px; cursor: pointer;
+}
+.prompter-text .word:hover { background: rgba(255,255,255,0.08); }
+.prompter-text .word.spoken { color: var(--accent); opacity: 0.55; }
+.prompter-text .word.current { background: var(--accent); color: var(--bg); font-weight: 600; opacity: 1; }
+
+.prompter-text .hint {
+  display: inline; color: var(--hint-color); font-style: italic;
+  opacity: 0.7; font-size: 0.85em; padding: 0 4px; cursor: default;
+}
+
+.prompter-text .cue-marker {
+  display: block; margin: 12px 0; padding: 4px 14px;
+  background: rgba(255, 170, 51, 0.1); border-left: 3px solid var(--hint-color);
+  color: var(--hint-color); font-size: 0.7em; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; border-radius: 0 4px 4px 0;
+}
+.prompter-text .cue-marker:hover { background: rgba(255, 170, 51, 0.2); }
+
+/* ── Editor ── */
+.editor-wrap { display: none; height: 100%; overflow: hidden; }
+.editor-wrap.visible { display: flex; flex-direction: column; }
+.editor { flex: 1; padding: 40px 60px; max-width: 900px; margin: 0 auto; width: 100%; overflow-y: auto; }
+.editor textarea {
+  width: 100%; height: 100%; background: transparent; border: none; outline: none;
+  color: var(--text); font-family: 'JetBrains Mono', monospace;
+  font-size: 1.05rem; line-height: 1.8; resize: none; letter-spacing: 0.02em;
+}
+.editor textarea::placeholder { color: var(--text-dim); }
+
+.editor-help {
+  padding: 12px 60px 20px; max-width: 900px; margin: 0 auto; width: 100%;
+  font-size: 0.78rem; color: var(--text-dim); line-height: 1.6;
+  border-top: 1px solid var(--border);
+}
+.editor-help code {
+  background: var(--surface-2); padding: 2px 6px; border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.85em; color: var(--hint-color);
+}
+
+/* ── STT Panel ── */
+.stt-panel {
+  border-left: 1px solid var(--border); background: var(--surface);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.stt-header {
+  padding: 14px 18px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.stt-header h3 { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+.stt-indicator { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; color: var(--text-dim); }
+.stt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); transition: background 0.3s; }
+.stt-dot.active { background: var(--danger); box-shadow: 0 0 8px var(--danger-glow); animation: pulse-dot 1.2s ease-in-out infinite; }
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.stt-body { flex: 1; overflow-y: auto; padding: 16px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.stt-text { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; line-height: 1.7; color: var(--text-dim); }
+.stt-text .interim { color: var(--accent); opacity: 0.7; font-style: italic; }
+.stt-waveform { height: 44px; padding: 6px 18px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 2px; }
+.wave-bar { flex: 1; max-width: 4px; background: var(--accent); border-radius: 2px; height: 4px; transition: height 0.1s; opacity: 0.5; }
+
+/* ── Footer ── */
+.footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 20px; border-top: 1px solid var(--border);
+  background: var(--surface); gap: 12px; flex-wrap: wrap;
+}
+.footer-group { display: flex; align-items: center; gap: 8px; }
+.footer label { font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+.speed-slider { -webkit-appearance: none; width: 110px; height: 4px; background: var(--border); border-radius: 2px; outline: none; }
+.speed-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: var(--accent); border-radius: 50%; cursor: pointer; }
+.speed-slider::-moz-range-thumb { width: 14px; height: 14px; background: var(--accent); border-radius: 50%; cursor: pointer; border: none; }
+.mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; color: var(--accent); }
+.font-btn {
+  width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2);
+  color: var(--text); cursor: pointer; font-size: 0.82rem; font-weight: 600; transition: all 0.2s;
+}
+.font-btn:hover { border-color: var(--accent); color: var(--accent); }
+.toggle-switch {
+  position: relative; width: 34px; height: 18px; background: var(--border);
+  border-radius: 9px; cursor: pointer; transition: background 0.3s;
+}
+.toggle-switch.active { background: var(--accent); }
+.toggle-switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; background: #fff; border-radius: 50%; transition: transform 0.3s;
+}
+.toggle-switch.active::after { transform: translateX(16px); }
+
+.timer-display {
+  font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; color: var(--text);
+  min-width: 65px; text-align: center; padding: 4px 10px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer; transition: border-color 0.2s;
+}
+.timer-display:hover { border-color: var(--accent); }
+.timer-display.running { color: var(--accent); border-color: var(--accent); }
+
+.status { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: var(--text-dim); display: flex; align-items: center; gap: 10px; }
+.cue-nav { display: flex; align-items: center; gap: 4px; }
+.cue-nav .btn { padding: 5px 10px; font-size: 0.75rem; }
+
+/* Fullscreen & mirror */
+.app.fullscreen .header, .app.fullscreen .footer { display: none; }
+.app.fullscreen .prompter-content { padding-left: 80px; padding-right: 80px; }
+.prompter-wrap.mirrored .prompter-content { transform: scaleX(-1); }
+
+.kbd-hint {
+  position: absolute; bottom: 16px; right: 16px; z-index: 8;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.65rem;
+  color: var(--text-dim); opacity: 0.4; line-height: 1.8; text-align: right; pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  .prompter-content { padding: 30vh 24px 50vh 24px; }
+  .prompter-text { font-size: 1.6rem; }
+  .main.split { grid-template-columns: 1fr; grid-template-rows: 1fr 200px; }
+  .stt-panel { border-left: none; border-top: 1px solid var(--border); }
+  .controls .btn span.label { display: none; }
+  .kbd-hint { display: none; }
+}
+
+/* ── Auth overlay ── */
+.auth-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  display: none; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at top, rgba(0,229,160,0.06), transparent 60%), var(--bg);
+  padding: 20px;
+}
+.auth-overlay.visible { display: flex; }
+.auth-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 32px 28px; width: 100%; max-width: 380px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+}
+.auth-title {
+  font-size: 1.25rem; font-weight: 700; margin-bottom: 4px;
+  display: flex; align-items: center; gap: 10px;
+}
+.auth-title .logo-icon {
+  width: 26px; height: 26px; border-radius: 7px;
+  background: var(--accent); color: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 0.95rem;
+}
+.auth-subtitle { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 20px; }
+.auth-tabs {
+  display: flex; gap: 4px; margin-bottom: 18px;
+  background: var(--surface-2); padding: 4px; border-radius: 10px; border: 1px solid var(--border);
+}
+.auth-tab {
+  flex: 1; padding: 8px 0; border: none; background: transparent; color: var(--text-dim);
+  font-family: 'Outfit', sans-serif; font-size: 0.85rem; font-weight: 500;
+  border-radius: 7px; cursor: pointer; transition: all 0.2s;
+}
+.auth-tab.active { background: var(--bg); color: var(--accent); }
+.auth-form { display: flex; flex-direction: column; gap: 12px; }
+.auth-field { display: flex; flex-direction: column; gap: 5px; }
+.auth-field label { font-size: 0.78rem; color: var(--text-dim); font-weight: 500; }
+.auth-input {
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.9rem; outline: none;
+  transition: border-color 0.2s;
+}
+.auth-input:focus { border-color: var(--accent); }
+.auth-submit {
+  margin-top: 6px; padding: 11px; border: none; border-radius: 8px;
+  background: var(--accent); color: var(--bg);
+  font-family: 'Outfit', sans-serif; font-size: 0.9rem; font-weight: 600;
+  cursor: pointer; transition: background 0.2s;
+}
+.auth-submit:hover:not(:disabled) { background: var(--accent-dim); }
+.auth-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+.auth-error {
+  background: var(--danger-glow); border: 1px solid var(--danger);
+  color: var(--danger); padding: 9px 12px; border-radius: 8px;
+  font-size: 0.82rem; display: none;
+}
+.auth-error.visible { display: block; }
+.auth-hint { font-size: 0.75rem; color: var(--text-dim); margin-top: 4px; }
+
+/* ── User menu ── */
+.user-menu { position: relative; }
+.user-menu-btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 5px 5px 10px; border: 1px solid var(--border); border-radius: 20px;
+  background: var(--surface-2); color: var(--text); cursor: pointer;
+  font-family: 'Outfit', sans-serif; font-size: 0.78rem; transition: border-color 0.2s;
+}
+.user-menu-btn:hover { border-color: var(--accent); }
+.user-menu-avatar {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 0.82rem; text-transform: uppercase;
+}
+.user-menu-email { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-dropdown {
+  position: absolute; top: calc(100% + 6px); right: 0;
+  min-width: 220px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+  display: none; z-index: 50;
+}
+.user-menu-dropdown.visible { display: block; }
+.user-menu-item {
+  display: block; width: 100%;
+  padding: 9px 12px; border: none; background: transparent; color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.85rem; text-align: left;
+  border-radius: 7px; cursor: pointer; transition: background 0.15s;
+}
+.user-menu-item:hover { background: var(--surface-2); color: var(--accent); }
+.user-menu-item.danger:hover { background: var(--danger-glow); color: var(--danger); }
+.user-menu-divider { height: 1px; background: var(--border); margin: 4px 0; }
+.user-menu-email-line {
+  padding: 8px 12px 10px; color: var(--text-dim); font-size: 0.78rem;
+  border-bottom: 1px solid var(--border); margin-bottom: 4px;
+  word-break: break-all;
+}
+
+@media (max-width: 720px) {
+  .user-menu-email { display: none; }
+  .user-menu-btn { padding: 5px; }
+}
+
+/* ── Library drawer ── */
+.drawer-toggle {
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text); cursor: pointer;
+  transition: border-color 0.2s, color 0.2s; flex-shrink: 0;
+}
+.header .controls { margin-left: auto; }
+.drawer-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.drawer-toggle svg { width: 18px; height: 18px; fill: currentColor; }
+
+.drawer-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 40;
+}
+.drawer-backdrop.visible { opacity: 1; pointer-events: auto; }
+
+.library-drawer {
+  position: fixed; top: 0; left: 0; bottom: 0;
+  width: 340px; max-width: 88vw;
+  background: var(--surface); border-right: 1px solid var(--border);
+  transform: translateX(-100%); transition: transform 0.22s ease;
+  z-index: 45; display: flex; flex-direction: column;
+  box-shadow: 4px 0 24px rgba(0,0,0,0.3);
+}
+.library-drawer.visible { transform: translateX(0); }
+
+.drawer-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px; border-bottom: 1px solid var(--border);
+}
+.drawer-title { font-weight: 600; font-size: 1rem; }
+.drawer-close {
+  width: 28px; height: 28px; border: none; border-radius: 6px;
+  background: transparent; color: var(--text-dim); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.drawer-close:hover { background: var(--surface-2); color: var(--text); }
+
+.drawer-actions {
+  padding: 10px 14px; display: flex; gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.drawer-search {
+  flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.85rem; outline: none;
+}
+.drawer-search:focus { border-color: var(--accent); }
+
+.drawer-new {
+  padding: 8px 12px; border: 1px solid var(--accent); border-radius: 7px;
+  background: var(--accent); color: var(--bg); cursor: pointer;
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; font-weight: 600; white-space: nowrap;
+}
+.drawer-new:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+
+.drawer-list { flex: 1; overflow-y: auto; padding: 6px; }
+.drawer-empty { padding: 24px 14px; text-align: center; color: var(--text-dim); font-size: 0.85rem; }
+
+/* ── Folders ── */
+.folders-section {
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.folders-header {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 0.72rem; color: var(--text-dim); font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.folder-add {
+  border: none; background: transparent; color: var(--accent);
+  font-family: 'Outfit', sans-serif; font-size: 0.78rem; font-weight: 600;
+  cursor: pointer; padding: 0;
+}
+.folder-add:hover { text-decoration: underline; }
+
+.folder-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.folder-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.76rem;
+  cursor: pointer; transition: all 0.15s; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.folder-chip:hover { border-color: var(--accent); }
+.folder-chip.active {
+  background: var(--accent-glow); border-color: var(--accent); color: var(--accent);
+}
+.folder-chip-count { color: var(--text-dim); font-size: 0.7rem; }
+.folder-chip.active .folder-chip-count { color: var(--accent); }
+.folder-chip-menu {
+  margin-left: 2px; padding: 0 2px; opacity: 0;
+  color: var(--text-dim); background: transparent; border: none;
+  cursor: pointer; font-size: 0.9rem;
+}
+.folder-chip:hover .folder-chip-menu,
+.folder-chip.active .folder-chip-menu { opacity: 1; }
+.folder-chip-menu:hover { color: var(--text); }
+
+.script-item {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px;
+  padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  transition: background 0.15s;
+  border: 1px solid transparent;
+}
+.script-item:hover { background: var(--surface-2); }
+.script-item.active { background: var(--accent-glow); border-color: var(--accent); }
+.script-item-title {
+  font-size: 0.9rem; font-weight: 500; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.script-item.active .script-item-title { color: var(--accent); }
+.script-item-meta {
+  font-size: 0.72rem; color: var(--text-dim); font-family: 'JetBrains Mono', monospace;
+  grid-column: 1;
+}
+.script-item-menu {
+  grid-row: 1 / span 2; align-self: center;
+  width: 24px; height: 24px; border: none; border-radius: 5px;
+  background: transparent; color: var(--text-dim); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 1.2rem;
+  opacity: 0; transition: opacity 0.15s;
+}
+.script-item:hover .script-item-menu,
+.script-item.active .script-item-menu { opacity: 1; }
+.script-item-menu:hover { background: var(--surface); color: var(--text); }
+
+/* Context menu for script items */
+.script-context {
+  position: fixed; z-index: 60;
+  min-width: 160px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  display: none;
+}
+.script-context.visible { display: block; }
+.script-context button {
+  display: block; width: 100%; padding: 7px 11px;
+  border: none; background: transparent; color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; text-align: left;
+  border-radius: 5px; cursor: pointer;
+}
+.script-context button:hover { background: var(--surface-2); color: var(--accent); }
+.script-context button.danger:hover { background: var(--danger-glow); color: var(--danger); }
+
+/* ── Script title bar ── */
+.script-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+  font-size: 0.82rem; min-height: 32px;
+}
+.script-bar-title {
+  font-weight: 600; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 40vw;
+}
+.script-bar-title.editable { cursor: text; }
+.script-bar-title.editable:hover { color: var(--accent); }
+.script-bar-title-input {
+  font-weight: 600; color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--accent); border-radius: 6px; padding: 2px 8px;
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; outline: none;
+  min-width: 200px;
+}
+.script-bar-sep { color: var(--text-dim); }
+.script-bar-save {
+  color: var(--text-dim); font-family: 'JetBrains Mono', monospace; font-size: 0.75rem;
+}
+.script-bar-save.saving { color: var(--hint-color); }
+.script-bar-save.saved { color: var(--accent); }
+.script-bar-save.error { color: var(--danger); }
+
+@media (max-width: 720px) {
+  .library-drawer { width: 90vw; }
+  .script-bar { padding: 6px 12px; }
+  .script-bar-title { max-width: 55vw; }
+}
+
+/* ── Toast notifications ── */
+.toast-container {
+  position: fixed; top: 20px; right: 20px; z-index: 200;
+  display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  min-width: 240px; max-width: 360px;
+  padding: 11px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  color: var(--text); font-size: 0.85rem;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+  pointer-events: auto;
+  animation: toast-in 0.22s ease;
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.toast.hiding { animation: toast-out 0.2s ease forwards; }
+.toast.success { border-color: var(--accent); }
+.toast.success::before { content: '✓'; color: var(--accent); font-weight: 700; }
+.toast.error { border-color: var(--danger); }
+.toast.error::before { content: '✕'; color: var(--danger); font-weight: 700; }
+.toast.info::before { content: 'ℹ'; color: var(--text-dim); }
+.toast-text { flex: 1; line-height: 1.35; }
+
+@keyframes toast-in {
+  from { transform: translateX(20px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes toast-out {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(20px); opacity: 0; }
+}
+</style>
+</head>
+<body>
+<div class="auth-overlay" id="authOverlay" aria-hidden="true">
+  <div class="auth-card">
+    <div class="auth-title"><div class="logo-icon">T</div><span>Teleprompter</span></div>
+    <div class="auth-subtitle" id="authSubtitle">Přihlaste se pro pokračování</div>
+    <div class="auth-tabs" role="tablist">
+      <button class="auth-tab active" id="tabLogin" type="button" role="tab">Přihlášení</button>
+      <button class="auth-tab" id="tabRegister" type="button" role="tab">Registrace</button>
+    </div>
+    <form class="auth-form" id="authForm" autocomplete="on">
+      <div class="auth-error" id="authError"></div>
+      <div class="auth-field">
+        <label for="authEmail">Email</label>
+        <input class="auth-input" id="authEmail" type="email" autocomplete="email" required>
+      </div>
+      <div class="auth-field">
+        <label for="authPassword">Heslo</label>
+        <input class="auth-input" id="authPassword" type="password" autocomplete="current-password" required minlength="1">
+        <div class="auth-hint" id="authPasswordHint" style="display:none;">Minimálně 10 znaků.</div>
+      </div>
+      <button class="auth-submit" id="authSubmit" type="submit">Přihlásit se</button>
+    </form>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="library-drawer" id="libraryDrawer" aria-hidden="true">
+  <div class="drawer-header">
+    <div class="drawer-title">Knihovna skriptů</div>
+    <button class="drawer-close" id="drawerClose" aria-label="Zavřít">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+    </button>
+  </div>
+  <div class="drawer-actions">
+    <input class="drawer-search" id="librarySearch" type="search" placeholder="Hledat…">
+    <button class="drawer-new" id="libraryNew" type="button">+ Nový</button>
+  </div>
+  <div class="folders-section" id="foldersSection">
+    <div class="folders-header">
+      <span>Složky</span>
+      <button class="folder-add" id="folderAdd" type="button">+ Nová</button>
+    </div>
+    <div class="folder-chips" id="folderChips"></div>
+  </div>
+  <div class="drawer-list" id="libraryList"></div>
+</aside>
+
+<div class="script-context" id="scriptContext" role="menu">
+  <button id="ctxRename" type="button">Přejmenovat</button>
+  <button id="ctxMove" type="button">Přesunout do složky…</button>
+  <button id="ctxDelete" class="danger" type="button">Smazat</button>
+</div>
+
+<div class="script-context" id="folderContext" role="menu">
+  <button id="folderCtxRename" type="button">Přejmenovat</button>
+  <button id="folderCtxDelete" class="danger" type="button">Smazat složku</button>
+</div>
+
+<div class="app" id="app">
+
+  <div class="header">
+    <button class="drawer-toggle" id="drawerToggle" title="Knihovna skriptů" aria-label="Otevřít knihovnu">
+      <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+    </button>
+    <div class="logo"><div class="logo-icon">T</div><span>Teleprompter</span></div>
+    <div class="controls">
+      <select class="header-select" id="modeSelect" title="Režim scrollování">
+        <option value="manual">Manuální</option>
+        <option value="auto">Auto-scroll</option>
+        <option value="voice">Voice-scroll</option>
+        <option value="tracking" selected>Word tracking</option>
+      </select>
+      <select class="header-select" id="langSelect" title="Jazyk STT">
+        <option value="cs-CZ">Čeština</option>
+        <option value="sk-SK">Slovenština</option>
+        <option value="en-US">English US</option>
+        <option value="en-GB">English UK</option>
+        <option value="de-DE">Deutsch</option>
+        <option value="fr-FR">Français</option>
+        <option value="es-ES">Español</option>
+        <option value="it-IT">Italiano</option>
+        <option value="pl-PL">Polski</option>
+        <option value="pt-BR">Português</option>
+        <option value="nl-NL">Nederlands</option>
+        <option value="uk-UA">Українська</option>
+        <option value="ru-RU">Русский</option>
+        <option value="ja-JP">日本語</option>
+        <option value="zh-CN">中文</option>
+      </select>
+      <select class="header-select" id="audioDeviceSelect" title="Zvukový vstup">
+        <option value="">Výchozí zařízení</option>
+      </select>
+      <button class="btn" id="btnEdit" title="Upravit text">
+        <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+        <span class="label">Upravit</span>
+      </button>
+      <button class="btn" id="btnMic" title="Mikrofon">
+        <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm-1-9a1 1 0 012 0v6a1 1 0 01-2 0V5zm6 6c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
+        <span class="label">Mikrofon</span>
+      </button>
+      <button class="btn btn-accent" id="btnPlay" title="Spustit">
+        <svg viewBox="0 0 24 24" id="playIcon"><polygon points="5,3 19,12 5,21"/></svg>
+        <span class="label" id="playLabel">Spustit</span>
+      </button>
+      <button class="btn btn-icon" id="btnFullscreen" title="Celá obrazovka">
+        <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+      </button>
+      <div class="user-menu" id="userMenu" style="display:none;">
+        <button class="user-menu-btn" id="userMenuBtn" type="button" title="Účet">
+          <div class="user-menu-avatar" id="userMenuAvatar">?</div>
+          <span class="user-menu-email" id="userMenuEmail"></span>
+        </button>
+        <div class="user-menu-dropdown" id="userMenuDropdown" role="menu">
+          <div class="user-menu-email-line" id="userMenuEmailFull"></div>
+          <button class="user-menu-item" id="menuChangePassword" type="button" role="menuitem">Změnit heslo</button>
+          <button class="user-menu-item" id="menuLogout" type="button" role="menuitem">Odhlásit se</button>
+          <div class="user-menu-divider"></div>
+          <button class="user-menu-item danger" id="menuDeleteAccount" type="button" role="menuitem">Smazat účet</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="script-bar" id="scriptBar" style="display:none;">
+    <span class="script-bar-title" id="scriptBarTitle" title="Klikněte pro přejmenování">—</span>
+    <span class="script-bar-sep">·</span>
+    <span class="script-bar-save" id="scriptBarSave">Načítám…</span>
+  </div>
+
+  <div class="main" id="mainArea">
+    <div class="prompter-wrap" id="prompterWrap">
+      <div class="prompter-overlay-top"></div>
+      <div class="focus-line" id="focusLine" style="top:38%"></div>
+      <div class="offscript-badge" id="offscriptBadge">&#9888; Mimo skript — vrať se k textu</div>
+      <div class="prompter" id="prompter">
+        <div class="prompter-content"><div class="prompter-text" id="prompterText"></div></div>
+      </div>
+      <div class="prompter-overlay-bottom"></div>
+      <div class="kbd-hint">SPACE play/pauza │ ← → ±5 slov │ ↑ ↓ ±15 slov │ HOME/END cue │ BACKSPACE reset timer</div>
+    </div>
+
+    <div class="editor-wrap" id="editorWrap">
+      <div class="editor"><textarea id="editorArea" placeholder="Sem vložte text pro teleprompter..."></textarea></div>
+      <div class="editor-help">
+        <strong>Syntax:</strong>&nbsp;
+        <code>[pauza]</code> <code>[podívej se do kamery]</code> — hinty (STT je ignoruje)&nbsp;&nbsp;│&nbsp;&nbsp;
+        <code>{{CUE: Název}}</code> — cue point pro navigaci&nbsp;&nbsp;│&nbsp;&nbsp;
+        Prázdné řádky = odstavce.
+      </div>
+    </div>
+
+    <div class="stt-panel" id="sttPanel" style="display:none;">
+      <div class="stt-header">
+        <h3>Rozpoznaný hlas</h3>
+        <div class="stt-indicator"><div class="stt-dot" id="sttDot"></div><span id="sttStatus">Neaktivní</span></div>
+      </div>
+      <div class="stt-body" id="sttBody"><div class="stt-text" id="sttText"></div></div>
+      <div class="stt-waveform" id="waveform"></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="footer-group">
+      <label>Rychlost</label>
+      <input type="range" class="speed-slider" id="speedSlider" min="0.5" max="8" step="0.5" value="2">
+      <span class="mono" id="speedValue">2.0×</span>
+    </div>
+    <div class="footer-group">
+      <label>Písmo</label>
+      <button class="font-btn" id="fontDown">−</button>
+      <span class="mono" id="fontSizeVal" style="min-width:30px;text-align:center;">2.4</span>
+      <button class="font-btn" id="fontUp">+</button>
+    </div>
+    <div class="footer-group">
+      <label>Zrcadlo</label>
+      <div class="toggle-switch" id="mirrorToggle"></div>
+    </div>
+    <div class="footer-group cue-nav" id="cueNav" style="display:none;">
+      <label>Cue</label>
+      <button class="btn" id="cuePrev">&#9664;</button>
+      <span class="mono" id="cueLabel" style="min-width:60px;text-align:center;font-size:0.72rem;">—</span>
+      <button class="btn" id="cueNext">&#9654;</button>
+    </div>
+    <div class="footer-group">
+      <div class="timer-display" id="timerDisplay" title="Klik = start/stop, Backspace = reset">00:00</div>
+    </div>
+    <div class="status">
+      <span id="wordCount">0 slov</span>
+      <span id="timeEstimate">~0 min</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════ STATE ═══════════
+const state = {
+  text: '', isPlaying: false, isEditing: false, isMicOn: false, isMirrored: false,
+  speed: 2, fontSize: 2.4, focusPercent: 0.38, scrollInterval: null, recognition: null,
+  words: [], wordIsHint: [], spokenIndex: -1, confirmedIndex: -1, tentativeIndex: -1,
+  missCount: 0, isOffScript: false,
+  sttTranscript: '', sttInterim: '', sttLang: 'cs-CZ',
+  audioCtx: null, analyser: null, mediaStream: null, selectedAudioDeviceId: '',
+  mode: 'tracking', voiceScrollActive: false,
+  timerRunning: false, timerStart: 0, timerElapsed: 0, timerInterval: null,
+  cues: [], currentCue: -1,
+  currentScriptId: null, currentScriptTitle: '',
+  scripts: [], scriptSaveTimer: null, scriptSaveDirty: false, scriptLastSavedAt: null,
+  folders: [], folderFilter: 'all',
+  deletedScripts: [], deletedLoaded: false,
+};
+
+// ═══════════ ELEMENTS ═══════════
+const $ = id => document.getElementById(id);
+const app=$('app'), prompter=$('prompter'), prompterText=$('prompterText'), prompterWrap=$('prompterWrap'),
+  editorWrap=$('editorWrap'), editorArea=$('editorArea'), mainArea=$('mainArea'),
+  sttPanel=$('sttPanel'), sttText=$('sttText'), sttDot=$('sttDot'), sttStatus=$('sttStatus'),
+  sttBody=$('sttBody'), speedSlider=$('speedSlider'), speedValue=$('speedValue'),
+  playLabel=$('playLabel'), playIcon=$('playIcon'), waveform=$('waveform'),
+  fontSizeVal=$('fontSizeVal'), mirrorToggle=$('mirrorToggle'), wordCount=$('wordCount'),
+  timeEstimate=$('timeEstimate'), focusLine=$('focusLine'), offscriptBadge=$('offscriptBadge'),
+  timerDisplay=$('timerDisplay'), langSelect=$('langSelect'), modeSelect=$('modeSelect'),
+  cueNav=$('cueNav'), cueLabel=$('cueLabel'), audioDeviceSelect=$('audioDeviceSelect');
+
+// ═══════════ TOASTS ═══════════
+const toastContainer = $('toastContainer');
+function showToast(message, type = 'info', timeoutMs = 3500) {
+  const toast = document.createElement('div');
+  toast.className = 'toast ' + type;
+  const text = document.createElement('div');
+  text.className = 'toast-text';
+  text.textContent = message;
+  toast.appendChild(text);
+  toastContainer.appendChild(toast);
+  const remove = () => {
+    if (toast.isConnected) {
+      toast.classList.add('hiding');
+      setTimeout(() => toast.remove(), 220);
+    }
+  };
+  const handle = setTimeout(remove, timeoutMs);
+  toast.addEventListener('click', () => { clearTimeout(handle); remove(); });
+}
+
+// ═══════════ API CLIENT ═══════════
+const auth = {
+  user: null,
+  pendingRequest: null,
+};
+
+function getCookie(name) {
+  const prefix = name + '=';
+  for (const raw of document.cookie.split(';')) {
+    const c = raw.trim();
+    if (c.startsWith(prefix)) return decodeURIComponent(c.slice(prefix.length));
+  }
+  return null;
+}
+
+async function apiFetch(path, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = new Headers(options.headers || {});
+  let body = options.body;
+
+  if (body !== undefined && body !== null && !(body instanceof FormData) && typeof body !== 'string') {
+    body = JSON.stringify(body);
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = getCookie('tp_csrf');
+    if (csrf) headers.set('X-CSRF-Token', csrf);
+  }
+
+  const res = await fetch(path, { ...options, method, headers, body, credentials: 'same-origin' });
+
+  if (res.status === 401 && path !== '/api/auth/me' && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
+    auth.user = null;
+    showAuthOverlay();
+    throw new ApiError(res.status, 'Not authenticated');
+  }
+
+  if (res.status === 204) return null;
+
+  let data = null;
+  const ct = res.headers.get('Content-Type') || '';
+  if (ct.includes('application/json')) {
+    try { data = await res.json(); } catch { data = null; }
+  }
+
+  if (!res.ok) {
+    const detail = (data && (data.detail || data.message)) || res.statusText || 'Request failed';
+    throw new ApiError(res.status, typeof detail === 'string' ? detail : JSON.stringify(detail));
+  }
+  return data;
+}
+
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// ═══════════ AUTH UI ═══════════
+const authOverlay = $('authOverlay'),
+  authForm = $('authForm'), authEmail = $('authEmail'), authPassword = $('authPassword'),
+  authSubmit = $('authSubmit'), authError = $('authError'), authSubtitle = $('authSubtitle'),
+  authPasswordHint = $('authPasswordHint'),
+  tabLogin = $('tabLogin'), tabRegister = $('tabRegister'),
+  userMenu = $('userMenu'), userMenuBtn = $('userMenuBtn'),
+  userMenuDropdown = $('userMenuDropdown'),
+  userMenuAvatar = $('userMenuAvatar'), userMenuEmail = $('userMenuEmail'),
+  userMenuEmailFull = $('userMenuEmailFull');
+
+let authMode = 'login';
+
+function showAuthOverlay() {
+  authOverlay.classList.add('visible');
+  authOverlay.setAttribute('aria-hidden', 'false');
+  userMenu.style.display = 'none';
+  clearAuthError();
+  authEmail.focus();
+}
+
+function hideAuthOverlay() {
+  authOverlay.classList.remove('visible');
+  authOverlay.setAttribute('aria-hidden', 'true');
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  tabLogin.classList.toggle('active', mode === 'login');
+  tabRegister.classList.toggle('active', mode === 'register');
+  authSubmit.textContent = mode === 'login' ? 'Přihlásit se' : 'Vytvořit účet';
+  authSubtitle.textContent = mode === 'login' ? 'Přihlaste se pro pokračování' : 'Vytvořte si nový účet';
+  authPasswordHint.style.display = mode === 'register' ? 'block' : 'none';
+  authPassword.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+  authPassword.minLength = mode === 'register' ? 10 : 1;
+  clearAuthError();
+}
+
+function showAuthError(msg) {
+  authError.textContent = msg;
+  authError.classList.add('visible');
+}
+
+function clearAuthError() {
+  authError.textContent = '';
+  authError.classList.remove('visible');
+}
+
+async function submitAuth(ev) {
+  ev.preventDefault();
+  clearAuthError();
+  const email = authEmail.value.trim().toLowerCase();
+  const password = authPassword.value;
+  if (!email || !password) return;
+  if (authMode === 'register' && password.length < 10) {
+    showAuthError('Heslo musí mít minimálně 10 znaků.');
+    return;
+  }
+  authSubmit.disabled = true;
+  try {
+    const path = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+    const user = await apiFetch(path, { method: 'POST', body: { email, password } });
+    auth.user = user;
+    authPassword.value = '';
+    hideAuthOverlay();
+    updateUserMenu();
+    await bootApp();
+  } catch (err) {
+    if (err.status === 401) showAuthError('Nesprávný email nebo heslo.');
+    else if (err.status === 409) showAuthError('Tento email už je registrován.');
+    else if (err.status === 429) showAuthError('Příliš mnoho pokusů. Zkuste to za chvíli.');
+    else if (err.status === 422) showAuthError('Neplatný email nebo heslo.');
+    else showAuthError(err.message || 'Přihlášení selhalo.');
+  } finally {
+    authSubmit.disabled = false;
+  }
+}
+
+function updateUserMenu() {
+  if (!auth.user) { userMenu.style.display = 'none'; return; }
+  userMenu.style.display = '';
+  userMenuEmail.textContent = auth.user.email;
+  userMenuEmailFull.textContent = auth.user.email;
+  userMenuAvatar.textContent = (auth.user.email[0] || '?').toUpperCase();
+}
+
+function toggleUserMenu(open) {
+  const shouldOpen = open ?? !userMenuDropdown.classList.contains('visible');
+  userMenuDropdown.classList.toggle('visible', shouldOpen);
+}
+
+async function logout() {
+  try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch {}
+  auth.user = null;
+  toggleUserMenu(false);
+  setAuthMode('login');
+  showAuthOverlay();
+}
+
+async function changePasswordFlow() {
+  toggleUserMenu(false);
+  const oldPw = prompt('Staré heslo:');
+  if (!oldPw) return;
+  const newPw = prompt('Nové heslo (minimálně 10 znaků):');
+  if (!newPw) return;
+  if (newPw.length < 10) { showToast('Heslo musí mít minimálně 10 znaků.', 'error'); return; }
+  try {
+    await apiFetch('/api/auth/change-password', { method: 'POST', body: { old_password: oldPw, new_password: newPw } });
+    showToast('Heslo bylo změněno. Na ostatních zařízeních se musíte přihlásit znovu.', 'success', 5000);
+  } catch (err) {
+    showToast(err.status === 401 ? 'Staré heslo není správné.' : (err.message || 'Změna hesla selhala.'), 'error');
+  }
+}
+
+async function deleteAccountFlow() {
+  toggleUserMenu(false);
+  if (!confirm('Opravdu chcete nenávratně smazat svůj účet včetně všech skriptů?')) return;
+  const pw = prompt('Pro potvrzení zadejte heslo:');
+  if (!pw) return;
+  try {
+    await apiFetch('/api/auth/account', { method: 'DELETE', body: { password: pw } });
+    auth.user = null;
+    showToast('Účet byl smazán.', 'info');
+    setAuthMode('register');
+    showAuthOverlay();
+  } catch (err) {
+    showToast(err.status === 401 ? 'Heslo není správné.' : (err.message || 'Smazání selhalo.'), 'error');
+  }
+}
+
+tabLogin.addEventListener('click', () => setAuthMode('login'));
+tabRegister.addEventListener('click', () => setAuthMode('register'));
+authForm.addEventListener('submit', submitAuth);
+userMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleUserMenu(); });
+document.addEventListener('click', (e) => {
+  if (userMenuDropdown.classList.contains('visible') && !userMenu.contains(e.target)) toggleUserMenu(false);
+});
+$('menuLogout').addEventListener('click', logout);
+$('menuChangePassword').addEventListener('click', changePasswordFlow);
+$('menuDeleteAccount').addEventListener('click', deleteAccountFlow);
+
+async function ensureAuth() {
+  try {
+    auth.user = await apiFetch('/api/auth/me');
+    return true;
+  } catch (err) {
+    if (err.status === 401) {
+      setAuthMode('login');
+      showAuthOverlay();
+      return false;
+    }
+    throw err;
+  }
+}
+
+// ═══════════ LIBRARY ═══════════
+const drawerToggle = $('drawerToggle'), drawerClose = $('drawerClose'),
+  libraryDrawer = $('libraryDrawer'), drawerBackdrop = $('drawerBackdrop'),
+  libraryList = $('libraryList'), librarySearch = $('librarySearch'), libraryNew = $('libraryNew'),
+  scriptBar = $('scriptBar'), scriptBarTitle = $('scriptBarTitle'), scriptBarSave = $('scriptBarSave'),
+  scriptContext = $('scriptContext'), ctxRename = $('ctxRename'), ctxDelete = $('ctxDelete'),
+  ctxMove = $('ctxMove'),
+  folderChips = $('folderChips'), folderAdd = $('folderAdd'),
+  folderContext = $('folderContext'), folderCtxRename = $('folderCtxRename'), folderCtxDelete = $('folderCtxDelete');
+
+const SAVE_DEBOUNCE_MS = 1500;
+
+function openDrawer() {
+  libraryDrawer.classList.add('visible');
+  drawerBackdrop.classList.add('visible');
+  libraryDrawer.setAttribute('aria-hidden', 'false');
+}
+function closeDrawer() {
+  libraryDrawer.classList.remove('visible');
+  drawerBackdrop.classList.remove('visible');
+  libraryDrawer.setAttribute('aria-hidden', 'true');
+  hideScriptContext();
+}
+
+drawerToggle.addEventListener('click', openDrawer);
+drawerClose.addEventListener('click', closeDrawer);
+drawerBackdrop.addEventListener('click', closeDrawer);
+
+async function loadLibrary() {
+  const [scripts, folders] = await Promise.all([
+    apiFetch('/api/scripts'),
+    apiFetch('/api/folders'),
+  ]);
+  state.scripts = Array.isArray(scripts) ? scripts : [];
+  state.folders = Array.isArray(folders) ? folders : [];
+  renderFolders();
+  renderLibrary();
+}
+
+function formatRelative(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (diffSec < 60) return 'právě teď';
+  if (diffSec < 3600) return Math.floor(diffSec / 60) + ' min';
+  if (diffSec < 86400) return Math.floor(diffSec / 3600) + ' h';
+  const days = Math.floor(diffSec / 86400);
+  if (days < 14) return days + ' d';
+  return d.toLocaleDateString('cs-CZ');
+}
+
+function renderLibrary() {
+  const query = (librarySearch.value || '').trim().toLowerCase();
+  const filter = state.folderFilter;
+  const isTrash = filter === 'trash';
+  const source = isTrash ? state.deletedScripts : state.scripts;
+  const filtered = source.filter(s => {
+    if (!isTrash) {
+      if (filter === 'none' && s.folder_id != null) return false;
+      if (typeof filter === 'number' && s.folder_id !== filter) return false;
+    }
+    if (query && !s.title.toLowerCase().includes(query)) return false;
+    return true;
+  });
+
+  libraryList.innerHTML = '';
+  if (filtered.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'drawer-empty';
+    if (isTrash) empty.textContent = 'Koš je prázdný.';
+    else if (query) empty.textContent = 'Žádný skript neodpovídá hledání.';
+    else empty.textContent = 'Zatím žádné skripty. Vytvořte první pomocí tlačítka „+ Nový".';
+    libraryList.appendChild(empty);
+    return;
+  }
+
+  for (const s of filtered) {
+    const item = document.createElement('div');
+    item.className = 'script-item' + (!isTrash && s.id === state.currentScriptId ? ' active' : '');
+    item.dataset.scriptId = String(s.id);
+
+    const title = document.createElement('div');
+    title.className = 'script-item-title';
+    title.textContent = s.title;
+
+    const meta = document.createElement('div');
+    meta.className = 'script-item-meta';
+    meta.textContent = `${s.word_count ?? 0} slov · ${formatRelative(s.updated_at)}`;
+
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'script-item-menu';
+    if (isTrash) {
+      action.textContent = '↺';
+      action.title = 'Obnovit';
+      action.addEventListener('click', (e) => { e.stopPropagation(); restoreScript(s.id); });
+    } else {
+      action.textContent = '⋮';
+      action.title = 'Možnosti';
+      action.addEventListener('click', (e) => { e.stopPropagation(); showScriptContext(s.id, action); });
+    }
+
+    item.appendChild(title);
+    item.appendChild(meta);
+    item.appendChild(action);
+    if (!isTrash) {
+      item.addEventListener('click', () => selectScript(s.id));
+    } else {
+      item.style.cursor = 'default';
+    }
+
+    libraryList.appendChild(item);
+  }
+}
+
+librarySearch.addEventListener('input', renderLibrary);
+libraryNew.addEventListener('click', () => createNewScript());
+
+async function loadFolders() {
+  const folders = await apiFetch('/api/folders');
+  state.folders = Array.isArray(folders) ? folders : [];
+  renderFolders();
+}
+
+function renderFolders() {
+  folderChips.innerHTML = '';
+
+  const counts = { all: state.scripts.length, none: 0 };
+  for (const s of state.scripts) {
+    if (s.folder_id == null) counts.none++;
+    else counts[s.folder_id] = (counts[s.folder_id] || 0) + 1;
+  }
+
+  const makeChip = (key, label, count, onClick, onMenu) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'folder-chip' + (state.folderFilter === key ? ' active' : '');
+
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = label;
+    chip.appendChild(labelSpan);
+
+    const countSpan = document.createElement('span');
+    countSpan.className = 'folder-chip-count';
+    countSpan.textContent = count;
+    chip.appendChild(countSpan);
+
+    if (onMenu) {
+      const menu = document.createElement('button');
+      menu.type = 'button';
+      menu.className = 'folder-chip-menu';
+      menu.textContent = '⋮';
+      menu.title = 'Možnosti';
+      menu.addEventListener('click', (e) => { e.stopPropagation(); onMenu(menu); });
+      chip.appendChild(menu);
+    }
+
+    chip.addEventListener('click', onClick);
+    return chip;
+  };
+
+  folderChips.appendChild(makeChip('all', 'Vše', counts.all, () => setFolderFilter('all')));
+  folderChips.appendChild(makeChip('none', 'Bez složky', counts.none, () => setFolderFilter('none')));
+
+  for (const f of state.folders) {
+    const id = f.id;
+    folderChips.appendChild(makeChip(
+      id,
+      f.name,
+      counts[id] || 0,
+      () => setFolderFilter(id),
+      (anchor) => showFolderContext(id, anchor),
+    ));
+  }
+
+  const trashCount = state.deletedLoaded ? state.deletedScripts.length : '';
+  folderChips.appendChild(makeChip('trash', '🗑 Koš', trashCount, () => setFolderFilter('trash')));
+}
+
+async function setFolderFilter(key) {
+  state.folderFilter = key;
+  if (key === 'trash') {
+    try {
+      const deleted = await apiFetch('/api/scripts?include_deleted=true');
+      state.deletedScripts = Array.isArray(deleted) ? deleted : [];
+      state.deletedLoaded = true;
+    } catch (err) {
+      showToast('Nepodařilo se načíst koš.', 'error');
+      state.deletedScripts = [];
+      state.deletedLoaded = true;
+    }
+  }
+  renderFolders();
+  renderLibrary();
+}
+
+async function restoreScript(id) {
+  try {
+    const restored = await apiFetch('/api/scripts/' + id + '/restore', { method: 'POST' });
+    state.deletedScripts = state.deletedScripts.filter(s => s.id !== id);
+    state.scripts.unshift({
+      id: restored.id, title: restored.title, folder_id: restored.folder_id,
+      updated_at: restored.updated_at, word_count: countWordsLocal(restored.content),
+    });
+    renderFolders();
+    renderLibrary();
+    showToast('Skript „' + restored.title + '" byl obnoven.', 'success');
+  } catch (err) {
+    showToast('Obnovení selhalo: ' + (err.message || err.status), 'error');
+  }
+}
+
+folderAdd.addEventListener('click', async () => {
+  const name = prompt('Název nové složky:');
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    const folder = await apiFetch('/api/folders', { method: 'POST', body: { name: trimmed } });
+    state.folders.push(folder);
+    state.folders.sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+    renderFolders();
+  } catch (err) {
+    showToast(err.status === 409 ? 'Složka s tímto názvem už existuje.' : ('Nepodařilo se vytvořit složku: ' + (err.message || err.status)), 'error');
+  }
+});
+
+// Folder context menu
+let folderContextId = null;
+function showFolderContext(folderId, anchor) {
+  folderContextId = folderId;
+  const rect = anchor.getBoundingClientRect();
+  folderContext.style.top = rect.bottom + 4 + 'px';
+  folderContext.style.left = Math.max(8, rect.right - 160) + 'px';
+  folderContext.classList.add('visible');
+}
+function hideFolderContext() {
+  folderContext.classList.remove('visible');
+  folderContextId = null;
+}
+document.addEventListener('click', (e) => {
+  if (folderContext.classList.contains('visible') && !folderContext.contains(e.target)) hideFolderContext();
+});
+
+folderCtxRename.addEventListener('click', async () => {
+  const id = folderContextId; hideFolderContext();
+  if (id == null) return;
+  const folder = state.folders.find(f => f.id === id);
+  const name = prompt('Nový název složky:', folder ? folder.name : '');
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    const updated = await apiFetch('/api/folders/' + id, { method: 'PATCH', body: { name: trimmed } });
+    const idx = state.folders.findIndex(f => f.id === id);
+    if (idx !== -1) state.folders[idx] = updated;
+    state.folders.sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+    renderFolders();
+  } catch (err) {
+    showToast(err.status === 409 ? 'Složka s tímto názvem už existuje.' : ('Přejmenování selhalo: ' + (err.message || err.status)), 'error');
+  }
+});
+
+folderCtxDelete.addEventListener('click', async () => {
+  const id = folderContextId; hideFolderContext();
+  if (id == null) return;
+  const folder = state.folders.find(f => f.id === id);
+  if (!confirm(`Smazat složku „${folder ? folder.name : ''}"? Skripty zůstanou zachovány (přesunuté do „Bez složky").`)) return;
+  try {
+    await apiFetch('/api/folders/' + id, { method: 'DELETE' });
+    state.folders = state.folders.filter(f => f.id !== id);
+    for (const s of state.scripts) { if (s.folder_id === id) s.folder_id = null; }
+    if (state.folderFilter === id) state.folderFilter = 'all';
+    renderFolders();
+    renderLibrary();
+  } catch (err) {
+    showToast('Smazání složky selhalo: ' + (err.message || err.status), 'error');
+  }
+});
+
+async function moveScriptToFolder(scriptId) {
+  const options = [
+    { id: null, label: '— Bez složky —' },
+    ...state.folders.map(f => ({ id: f.id, label: f.name })),
+  ];
+  const message = 'Přesunout skript do složky:\n\n' +
+    options.map((o, i) => `${i + 1}. ${o.label}`).join('\n') +
+    '\n\nZadejte číslo:';
+  const answer = prompt(message);
+  if (answer === null) return;
+  const choice = parseInt(answer, 10);
+  if (!Number.isInteger(choice) || choice < 1 || choice > options.length) {
+    showToast('Neplatná volba.', 'error');
+    return;
+  }
+  const target = options[choice - 1];
+  try {
+    const body = target.id == null ? { clear_folder: true } : { folder_id: target.id };
+    const updated = await apiFetch('/api/scripts/' + scriptId, { method: 'PATCH', body });
+    const idx = state.scripts.findIndex(s => s.id === scriptId);
+    if (idx !== -1) state.scripts[idx] = { ...state.scripts[idx], folder_id: updated.folder_id, updated_at: updated.updated_at };
+    renderFolders();
+    renderLibrary();
+    showToast('Skript přesunut do „' + target.label + '".', 'success');
+  } catch (err) {
+    showToast('Přesun selhal: ' + (err.message || err.status), 'error');
+  }
+}
+
+async function selectScript(id) {
+  if (id === state.currentScriptId) { closeDrawer(); return; }
+  await flushScriptSave();
+  await loadScript(id);
+  closeDrawer();
+}
+
+async function loadScript(id) {
+  setSaveIndicator('loading');
+  try {
+    const script = await apiFetch('/api/scripts/' + id);
+    applyLoadedScript(script);
+    try { await apiFetch('/api/config', { method: 'PUT', body: { last_script_id: id } }); } catch {}
+  } catch (err) {
+    console.error('Failed to load script', err);
+    setSaveIndicator('error', 'Chyba načtení');
+  }
+}
+
+function applyLoadedScript(script) {
+  state.currentScriptId = script.id;
+  state.currentScriptTitle = script.title;
+  state.text = script.content || '';
+  state.spokenIndex = -1; state.confirmedIndex = -1; state.tentativeIndex = -1;
+  state.missCount = 0; state.isOffScript = false;
+  offscriptBadge.classList.remove('visible');
+  state.scriptSaveDirty = false;
+  editorArea.value = state.text;
+  renderText();
+  updateStats();
+  updateScriptBar();
+  setSaveIndicator('saved', script.updated_at);
+  const idx = state.scripts.findIndex(s => s.id === script.id);
+  if (idx !== -1) {
+    state.scripts[idx] = { ...state.scripts[idx], title: script.title, updated_at: script.updated_at };
+  }
+  renderLibrary();
+}
+
+async function createNewScript() {
+  await flushScriptSave();
+  const title = prompt('Název nového skriptu:', 'Nový skript');
+  if (title === null) return;
+  const trimmed = title.trim();
+  if (!trimmed) return;
+  try {
+    const created = await apiFetch('/api/scripts', { method: 'POST', body: { title: trimmed, content: '' } });
+    state.scripts.unshift({
+      id: created.id, title: created.title, folder_id: created.folder_id,
+      updated_at: created.updated_at, word_count: 0,
+    });
+    applyLoadedScript(created);
+    renderFolders();
+    try { await apiFetch('/api/config', { method: 'PUT', body: { last_script_id: created.id } }); } catch {}
+    closeDrawer();
+  } catch (err) {
+    showToast('Nepodařilo se vytvořit skript: ' + (err.message || err.status), 'error');
+  }
+}
+
+// Context menu
+let contextScriptId = null;
+function showScriptContext(scriptId, anchor) {
+  contextScriptId = scriptId;
+  const rect = anchor.getBoundingClientRect();
+  scriptContext.style.top = rect.bottom + 4 + 'px';
+  scriptContext.style.left = Math.max(8, rect.right - 160) + 'px';
+  scriptContext.classList.add('visible');
+}
+function hideScriptContext() {
+  scriptContext.classList.remove('visible');
+  contextScriptId = null;
+}
+document.addEventListener('click', (e) => {
+  if (scriptContext.classList.contains('visible') && !scriptContext.contains(e.target)) hideScriptContext();
+});
+
+ctxMove.addEventListener('click', async () => {
+  const id = contextScriptId; hideScriptContext();
+  if (id == null) return;
+  await moveScriptToFolder(id);
+});
+
+ctxRename.addEventListener('click', async () => {
+  const id = contextScriptId; hideScriptContext();
+  if (id == null) return;
+  const current = state.scripts.find(s => s.id === id);
+  const name = prompt('Nový název:', current ? current.title : '');
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  try {
+    const updated = await apiFetch('/api/scripts/' + id, { method: 'PATCH', body: { title: trimmed } });
+    const idx = state.scripts.findIndex(s => s.id === id);
+    if (idx !== -1) state.scripts[idx] = { ...state.scripts[idx], title: updated.title, updated_at: updated.updated_at };
+    if (state.currentScriptId === id) { state.currentScriptTitle = updated.title; updateScriptBar(); }
+    renderLibrary();
+  } catch (err) {
+    showToast('Přejmenování selhalo: ' + (err.message || err.status), 'error');
+  }
+});
+
+ctxDelete.addEventListener('click', async () => {
+  const id = contextScriptId; hideScriptContext();
+  if (id == null) return;
+  const current = state.scripts.find(s => s.id === id);
+  if (!confirm(`Smazat skript „${current ? current.title : ''}"?`)) return;
+  try {
+    await apiFetch('/api/scripts/' + id, { method: 'DELETE' });
+    const removed = state.scripts.find(s => s.id === id);
+    state.scripts = state.scripts.filter(s => s.id !== id);
+    if (removed && state.deletedLoaded) {
+      state.deletedScripts.unshift({ ...removed, updated_at: new Date().toISOString() });
+    }
+    renderFolders();
+    if (state.currentScriptId === id) {
+      state.currentScriptId = null;
+      state.currentScriptTitle = '';
+      const fallback = state.scripts[0];
+      if (fallback) await loadScript(fallback.id);
+      else {
+        state.text = '';
+        editorArea.value = '';
+        renderText();
+        updateScriptBar();
+      }
+    }
+    renderLibrary();
+    showToast('Skript přesunut do koše.', 'info');
+  } catch (err) {
+    showToast('Smazání selhalo: ' + (err.message || err.status), 'error');
+  }
+});
+
+// Title bar — inline rename
+scriptBarTitle.addEventListener('click', () => {
+  if (!state.currentScriptId) return;
+  const input = document.createElement('input');
+  input.className = 'script-bar-title-input';
+  input.value = state.currentScriptTitle;
+  input.maxLength = 200;
+  scriptBarTitle.replaceWith(input);
+  input.focus();
+  input.select();
+  const commit = async (save) => {
+    input.removeEventListener('blur', onBlur);
+    input.removeEventListener('keydown', onKey);
+    const next = input.value.trim();
+    input.replaceWith(scriptBarTitle);
+    if (!save || !next || next === state.currentScriptTitle) return;
+    try {
+      const updated = await apiFetch('/api/scripts/' + state.currentScriptId, { method: 'PATCH', body: { title: next } });
+      state.currentScriptTitle = updated.title;
+      const idx = state.scripts.findIndex(s => s.id === updated.id);
+      if (idx !== -1) state.scripts[idx] = { ...state.scripts[idx], title: updated.title, updated_at: updated.updated_at };
+      updateScriptBar();
+      renderLibrary();
+    } catch (err) {
+      showToast('Přejmenování selhalo: ' + (err.message || err.status), 'error');
+    }
+  };
+  const onBlur = () => commit(true);
+  const onKey = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+  };
+  input.addEventListener('blur', onBlur);
+  input.addEventListener('keydown', onKey);
+});
+
+function updateScriptBar() {
+  if (!state.currentScriptId) {
+    scriptBar.style.display = 'none';
+    return;
+  }
+  scriptBar.style.display = '';
+  scriptBarTitle.textContent = state.currentScriptTitle || 'Bez názvu';
+  scriptBarTitle.classList.add('editable');
+}
+
+function setSaveIndicator(status, value) {
+  scriptBarSave.classList.remove('saving', 'saved', 'error');
+  if (status === 'saving') {
+    scriptBarSave.classList.add('saving');
+    scriptBarSave.textContent = 'Ukládám…';
+  } else if (status === 'saved') {
+    scriptBarSave.classList.add('saved');
+    const iso = value || new Date().toISOString();
+    state.scriptLastSavedAt = iso;
+    const d = new Date(iso);
+    scriptBarSave.textContent = 'Uloženo ' + d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+  } else if (status === 'error') {
+    scriptBarSave.classList.add('error');
+    scriptBarSave.textContent = value || 'Chyba uložení';
+  } else if (status === 'loading') {
+    scriptBarSave.textContent = 'Načítám…';
+  } else if (status === 'dirty') {
+    scriptBarSave.textContent = 'Neuloženo…';
+  }
+}
+
+function markScriptDirty() {
+  if (!state.currentScriptId) return;
+  state.scriptSaveDirty = true;
+  setSaveIndicator('dirty');
+  if (state.scriptSaveTimer) clearTimeout(state.scriptSaveTimer);
+  state.scriptSaveTimer = setTimeout(() => { flushScriptSave(); }, SAVE_DEBOUNCE_MS);
+}
+
+async function flushScriptSave() {
+  if (!state.currentScriptId || !state.scriptSaveDirty) return;
+  if (state.scriptSaveTimer) { clearTimeout(state.scriptSaveTimer); state.scriptSaveTimer = null; }
+  const id = state.currentScriptId;
+  const body = { content: state.isEditing ? editorArea.value : state.text };
+  setSaveIndicator('saving');
+  try {
+    const updated = await apiFetch('/api/scripts/' + id, { method: 'PATCH', body });
+    state.scriptSaveDirty = false;
+    setSaveIndicator('saved', updated.updated_at);
+    const idx = state.scripts.findIndex(s => s.id === id);
+    if (idx !== -1) state.scripts[idx] = { ...state.scripts[idx], updated_at: updated.updated_at, word_count: countWordsLocal(body.content) };
+  } catch (err) {
+    console.error('Save failed', err);
+    setSaveIndicator('error');
+  }
+}
+
+function countWordsLocal(text) {
+  if (!text) return 0;
+  return text.replace(/\{\{CUE:[^}]*\}\}/g, '').replace(/\[[^\]]+\]/g, '').match(/\S+/g)?.length || 0;
+}
+
+window.addEventListener('beforeunload', () => {
+  if (!state.currentScriptId || !state.scriptSaveDirty) return;
+  const csrf = getCookie('tp_csrf');
+  const body = JSON.stringify({ content: state.isEditing ? editorArea.value : state.text });
+  try {
+    fetch('/api/scripts/' + state.currentScriptId, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf || '' },
+      body, keepalive: true, credentials: 'same-origin',
+    });
+  } catch {}
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushScriptSave();
+});
+
+// ═══════════ CONFIG SYNC ═══════════
+const CONFIG_DEBOUNCE_MS = 800;
+const CONFIG_KEYS = ['speed', 'fontSize', 'focusPercent', 'mode', 'sttLang', 'isMirrored', 'selectedAudioDeviceId'];
+let configSaveTimer = null;
+let configDirty = {};
+let configBootDone = false;
+
+function scheduleConfigSave(key) {
+  if (!configBootDone || !auth.user) return;
+  if (key) configDirty[key] = state[key];
+  if (configSaveTimer) clearTimeout(configSaveTimer);
+  configSaveTimer = setTimeout(flushConfigSave, CONFIG_DEBOUNCE_MS);
+}
+
+async function flushConfigSave() {
+  if (configSaveTimer) { clearTimeout(configSaveTimer); configSaveTimer = null; }
+  if (Object.keys(configDirty).length === 0) return;
+  const payload = { ...configDirty };
+  configDirty = {};
+  try {
+    await apiFetch('/api/config', { method: 'PUT', body: payload });
+  } catch (err) {
+    console.error('Config save failed', err);
+  }
+}
+
+function applyConfigToUI(cfg) {
+  if (!cfg) return;
+  if (typeof cfg.speed === 'number') {
+    state.speed = cfg.speed;
+    speedSlider.value = String(cfg.speed);
+    speedValue.textContent = cfg.speed.toFixed(1) + '×';
+  }
+  if (typeof cfg.fontSize === 'number') {
+    state.fontSize = cfg.fontSize;
+    fontSizeVal.textContent = cfg.fontSize.toFixed(1);
+    prompterText.style.fontSize = cfg.fontSize + 'rem';
+  }
+  if (typeof cfg.focusPercent === 'number') {
+    state.focusPercent = cfg.focusPercent;
+    focusLine.style.top = (cfg.focusPercent * 100) + '%';
+  }
+  if (typeof cfg.mode === 'string') {
+    state.mode = cfg.mode;
+    modeSelect.value = cfg.mode;
+  }
+  if (typeof cfg.sttLang === 'string') {
+    state.sttLang = cfg.sttLang;
+    langSelect.value = cfg.sttLang;
+  }
+  if (typeof cfg.isMirrored === 'boolean') {
+    state.isMirrored = cfg.isMirrored;
+    mirrorToggle.classList.toggle('active', cfg.isMirrored);
+    prompterWrap.classList.toggle('mirrored', cfg.isMirrored);
+  }
+  if (typeof cfg.selectedAudioDeviceId === 'string') {
+    const available = [...audioDeviceSelect.options].some(o => o.value === cfg.selectedAudioDeviceId);
+    audioDeviceSelect.value = available ? cfg.selectedAudioDeviceId : '';
+    state.selectedAudioDeviceId = audioDeviceSelect.value;
+  }
+}
+
+window.addEventListener('beforeunload', () => { flushConfigSave(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushConfigSave();
+});
+
+// ═══════════ DEFAULT TEXT ═══════════
+const defaultText = `{{CUE: Úvod}}
+Vítejte v Teleprompter aplikaci.
+
+Toto je ukázkový text, který můžete nahradit vlastním scénářem. Stačí kliknout na tlačítko Upravit v horní liště a vložit svůj text.
+
+[pauza — nadechni se]
+
+{{CUE: Funkce}}
+Teleprompter nabízí čtyři režimy scrollování. Manuální režim vám dává plnou kontrolu. Auto-scroll posouvá text konstantní rychlostí. Voice-activated scrolluje, dokud mluvíte, a zastaví se, když jste ticho. Word tracking sleduje vaši řeč a zvýrazňuje odpovídající slova.
+
+[podívej se do kamery]
+
+Funkce Mikrofon aktivuje rozpoznávání řeči přímo v prohlížeči. Aplikace sleduje, co říkáte, a zvýrazňuje odpovídající slova v textu. Když se odchýlíte od skriptu, teleprompter to detekuje a počká, až se vrátíte.
+
+{{CUE: Tipy}}
+Klikněte na libovolné slovo v textu pro přeskok na danou pozici. Použijte hranaté závorky pro inline hinty, které se zobrazí, ale rozpoznávání je ignoruje. Dvojité složené závorky vytvoří cue pointy pro rychlou navigaci.
+
+[závěrečný pohled do kamery]
+
+Hodně štěstí s vaším natáčením!`;
+
+// ═══════════ INIT ═══════════
+let appBooted = false;
+
+async function bootApp() {
+  if (appBooted) return;
+  appBooted = true;
+  updateUserMenu();
+  initWaveformBars();
+
+  try { await populateAudioDevices(); } catch {}
+
+  let lastScriptId = null;
+  try {
+    const cfg = await apiFetch('/api/config');
+    applyConfigToUI(cfg);
+    lastScriptId = cfg?.last_script_id ?? null;
+  } catch (err) {
+    console.error('Failed to load config', err);
+  }
+  updateModeUI();
+  configBootDone = true;
+
+  try {
+    await loadLibrary();
+  } catch (err) {
+    console.error('Failed to load library', err);
+  }
+
+  const targetId = (lastScriptId && state.scripts.some(s => s.id === lastScriptId))
+    ? lastScriptId
+    : (state.scripts[0]?.id ?? null);
+
+  if (targetId != null) {
+    await loadScript(targetId);
+  } else {
+    state.text = '';
+    editorArea.value = '';
+    renderText();
+    updateStats();
+    updateScriptBar();
+  }
+}
+
+async function bootstrap() {
+  const authed = await ensureAuth();
+  if (authed) await bootApp();
+}
+
+// ═══════════ RENDER TEXT ═══════════
+const HTML_ESCAPE = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => HTML_ESCAPE[c]);
+}
+
+function renderText() {
+  const raw = state.text.trim();
+  if (!raw) {
+    prompterText.innerHTML = '<span style="color:var(--text-dim)">Vložte text pomocí tlačítka Upravit...</span>';
+    state.words = []; state.wordIsHint = []; state.cues = [];
+    return;
+  }
+  state.words = []; state.wordIsHint = []; state.cues = [];
+  let html = '', wordIdx = 0;
+  const paragraphs = raw.split(/\n\s*\n/);
+
+  paragraphs.forEach((para, pi) => {
+    if (pi > 0) html += '<br><br>';
+    para.split('\n').forEach((line, li) => {
+      if (li > 0) html += '<br>';
+      const trimmed = line.trim();
+      // CUE marker
+      const cueMatch = trimmed.match(/^\{\{CUE:\s*(.+?)\}\}$/);
+      if (cueMatch) {
+        state.cues.push({ index: wordIdx, label: cueMatch[1] });
+        html += `<span class="cue-marker" data-cue-idx="${state.cues.length-1}">&#9654; ${escapeHtml(cueMatch[1])}</span>`;
+        return;
+      }
+      // Process tokens
+      let rem = trimmed;
+      while (rem.length > 0) {
+        const hintM = rem.match(/^\[([^\]]+)\]/);
+        if (hintM) {
+          html += `<span class="hint">[${escapeHtml(hintM[1])}]</span> `;
+          rem = rem.slice(hintM[0].length).trimStart();
+          continue;
+        }
+        const wordM = rem.match(/^(\S+)/);
+        if (wordM) {
+          const w = wordM[1];
+          const cls = wordIdx < state.spokenIndex ? 'word spoken' : wordIdx === state.spokenIndex ? 'word current' : 'word';
+          html += `<span class="${cls}" data-idx="${wordIdx}">${escapeHtml(w)}</span> `;
+          state.words.push(normalizeWord(w));
+          state.wordIsHint.push(false);
+          wordIdx++;
+          rem = rem.slice(w.length).trimStart();
+        } else { rem = ''; }
+      }
+    });
+  });
+  prompterText.innerHTML = html;
+  cueNav.style.display = state.cues.length > 0 ? 'flex' : 'none';
+  updateCueLabel();
+
+  // Click handlers
+  prompterText.querySelectorAll('.word').forEach(el => {
+    el.addEventListener('click', () => jumpToWord(parseInt(el.dataset.idx)));
+  });
+  prompterText.querySelectorAll('.cue-marker').forEach(el => {
+    el.addEventListener('click', () => jumpToCue(parseInt(el.dataset.cueIdx)));
+  });
+}
+
+function normalizeWord(str) {
+  return str.toLowerCase().replace(/[^a-záčďéěíňóřšťúůýž0-9]/gi, '').trim();
+}
+
+function updateStats() {
+  const wc = state.words.length;
+  wordCount.textContent = `${wc} slov`;
+  timeEstimate.textContent = `~${Math.round(wc/150)} min`;
+}
+
+// ═══════════ JUMP TO WORD ═══════════
+function jumpToWord(idx) {
+  state.spokenIndex = idx; state.confirmedIndex = idx; state.tentativeIndex = idx;
+  state.missCount = 0; state.isOffScript = false;
+  offscriptBadge.classList.remove('visible');
+  updateHighlights(); scrollToCurrentWord();
+}
+
+// ═══════════ CUE NAVIGATION ═══════════
+function jumpToCue(ci) {
+  if (ci < 0 || ci >= state.cues.length) return;
+  state.currentCue = ci;
+  jumpToWord(state.cues[ci].index);
+  updateCueLabel();
+}
+function updateCueLabel() {
+  if (!state.cues.length) { cueLabel.textContent = '—'; return; }
+  cueLabel.textContent = state.currentCue >= 0 && state.currentCue < state.cues.length
+    ? state.cues[state.currentCue].label : `${state.cues.length} cue`;
+}
+$('cuePrev').addEventListener('click', () => jumpToCue(Math.max(0, state.currentCue - 1)));
+$('cueNext').addEventListener('click', () => jumpToCue(Math.min(state.cues.length - 1, state.currentCue + 1)));
+
+// ═══════════ EDITOR ═══════════
+$('btnEdit').addEventListener('click', () => {
+  state.isEditing = !state.isEditing;
+  if (state.isEditing) {
+    if (state.isPlaying) togglePlay();
+    editorWrap.classList.add('visible'); prompterWrap.style.display = 'none';
+    editorArea.value = state.text; editorArea.focus();
+    $('btnEdit').innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg><span class="label">Hotovo</span>';
+  } else {
+    state.text = editorArea.value;
+    state.spokenIndex = -1; state.confirmedIndex = -1; state.tentativeIndex = -1;
+    state.missCount = 0; state.isOffScript = false; offscriptBadge.classList.remove('visible');
+    state.sttTranscript = '';
+    renderText(); updateStats();
+    editorWrap.classList.remove('visible'); prompterWrap.style.display = '';
+    $('btnEdit').innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg><span class="label">Upravit</span>';
+    flushScriptSave();
+  }
+});
+
+editorArea.addEventListener('input', () => {
+  state.text = editorArea.value;
+  markScriptDirty();
+});
+
+// ═══════════ MODE ═══════════
+modeSelect.addEventListener('change', () => {
+  state.mode = modeSelect.value; updateModeUI();
+  if (state.isPlaying) { stopScroll(); startByMode(); }
+  scheduleConfigSave('mode');
+});
+function updateModeUI() {
+  speedSlider.parentElement.style.opacity = (state.mode === 'auto' || state.mode === 'voice') ? '1' : '0.35';
+}
+
+// ═══════════ PLAY / PAUSE ═══════════
+$('btnPlay').addEventListener('click', togglePlay);
+function togglePlay() {
+  state.isPlaying = !state.isPlaying;
+  if (state.isPlaying) {
+    playLabel.textContent = 'Pauza';
+    playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+    startByMode();
+    if (!state.timerRunning) startTimer();
+  } else {
+    playLabel.textContent = 'Spustit';
+    playIcon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+    stopScroll();
+  }
+}
+function startByMode() {
+  stopScroll();
+  if (state.mode === 'auto') {
+    state.scrollInterval = setInterval(() => { prompter.scrollTop += state.speed; }, 16);
+  }
+}
+function stopScroll() {
+  if (state.scrollInterval) { clearInterval(state.scrollInterval); state.scrollInterval = null; }
+}
+
+// ═══════════ SPEED ═══════════
+speedSlider.addEventListener('input', () => {
+  state.speed = parseFloat(speedSlider.value);
+  speedValue.textContent = state.speed.toFixed(1) + '×';
+  if (state.isPlaying && state.mode === 'auto') { stopScroll(); startByMode(); }
+  scheduleConfigSave('speed');
+});
+
+// ═══════════ FONT SIZE ═══════════
+$('fontUp').addEventListener('click', () => { state.fontSize = Math.min(6, state.fontSize + 0.2); applyFontSize(); scheduleConfigSave('fontSize'); });
+$('fontDown').addEventListener('click', () => { state.fontSize = Math.max(1, state.fontSize - 0.2); applyFontSize(); scheduleConfigSave('fontSize'); });
+function applyFontSize() { fontSizeVal.textContent = state.fontSize.toFixed(1); prompterText.style.fontSize = state.fontSize + 'rem'; }
+
+// ═══════════ MIRROR ═══════════
+mirrorToggle.addEventListener('click', () => {
+  state.isMirrored = !state.isMirrored;
+  mirrorToggle.classList.toggle('active', state.isMirrored);
+  prompterWrap.classList.toggle('mirrored', state.isMirrored);
+  scheduleConfigSave('isMirrored');
+});
+
+// ═══════════ FULLSCREEN ═══════════
+$('btnFullscreen').addEventListener('click', () => {
+  if (!document.fullscreenElement) { document.documentElement.requestFullscreen(); app.classList.add('fullscreen'); }
+  else { document.exitFullscreen(); app.classList.remove('fullscreen'); }
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) app.classList.remove('fullscreen'); });
+
+// ═══════════ DRAGGABLE FOCUS LINE ═══════════
+let isDragging = false;
+focusLine.addEventListener('mousedown', e => { isDragging = true; e.preventDefault(); });
+document.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const rect = prompterWrap.getBoundingClientRect();
+  const pct = Math.max(0.1, Math.min(0.85, (e.clientY - rect.top) / rect.height));
+  state.focusPercent = pct;
+  focusLine.style.top = (pct * 100) + '%';
+});
+document.addEventListener('mouseup', () => {
+  if (isDragging) { isDragging = false; scheduleConfigSave('focusPercent'); }
+});
+
+// ═══════════ TIMER ═══════════
+timerDisplay.addEventListener('click', () => { state.timerRunning ? stopTimer() : startTimer(); });
+function startTimer() {
+  state.timerRunning = true; state.timerStart = Date.now() - state.timerElapsed;
+  timerDisplay.classList.add('running');
+  state.timerInterval = setInterval(() => {
+    const s = Math.floor((Date.now() - state.timerStart) / 1000);
+    timerDisplay.textContent = String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+  }, 200);
+}
+function stopTimer() {
+  state.timerRunning = false; state.timerElapsed = Date.now() - state.timerStart;
+  timerDisplay.classList.remove('running');
+  if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+}
+function resetTimer() { stopTimer(); state.timerElapsed = 0; timerDisplay.textContent = '00:00'; }
+
+// ═══════════ KEYBOARD ═══════════
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (scriptContext.classList.contains('visible')) { hideScriptContext(); return; }
+    if (folderContext.classList.contains('visible')) { hideFolderContext(); return; }
+    if (userMenuDropdown.classList.contains('visible')) { toggleUserMenu(false); return; }
+    if (libraryDrawer.classList.contains('visible')) { closeDrawer(); return; }
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  }
+  if (state.isEditing) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.key === 'Backspace') { e.preventDefault(); resetTimer(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); jumpToWord(Math.max(0, state.spokenIndex - 5)); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); jumpToWord(Math.min(state.words.length - 1, state.spokenIndex + 5)); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); jumpToWord(Math.max(0, state.spokenIndex - 15)); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); jumpToWord(Math.min(state.words.length - 1, state.spokenIndex + 15)); }
+  if (e.key === 'Home') { e.preventDefault(); jumpToCue(Math.max(0, state.currentCue - 1)); }
+  if (e.key === 'End') { e.preventDefault(); jumpToCue(Math.min(state.cues.length - 1, state.currentCue + 1)); }
+});
+
+// ═══════════ LANGUAGE ═══════════
+langSelect.addEventListener('change', () => {
+  state.sttLang = langSelect.value;
+  if (state.isMicOn) { stopSTT(); startSTT(); }
+  scheduleConfigSave('sttLang');
+});
+
+// ═══════════ AUDIO DEVICE ═══════════
+async function populateAudioDevices() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const audioInputs = devices.filter(d => d.kind === 'audioinput');
+  const prev = audioDeviceSelect.value;
+  audioDeviceSelect.innerHTML = '<option value="">Výchozí zařízení</option>';
+  audioInputs.forEach((d, i) => {
+    if (!d.deviceId) return;
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || `Mikrofon ${i + 1}`;
+    audioDeviceSelect.appendChild(opt);
+  });
+  audioDeviceSelect.value = [...audioDeviceSelect.options].some(o => o.value === prev) ? prev : '';
+  state.selectedAudioDeviceId = audioDeviceSelect.value;
+}
+
+function getAudioConstraints() {
+  return state.selectedAudioDeviceId
+    ? { audio: { deviceId: { exact: state.selectedAudioDeviceId } } }
+    : { audio: true };
+}
+
+audioDeviceSelect.addEventListener('change', async () => {
+  state.selectedAudioDeviceId = audioDeviceSelect.value;
+  if (state.isMicOn) {
+    stopSTT(); stopAudioVisualization();
+    await startAudioVisualization();
+    startSTT();
+  }
+  scheduleConfigSave('selectedAudioDeviceId');
+});
+
+navigator.mediaDevices.addEventListener('devicechange', () => populateAudioDevices());
+
+// ═══════════ STT ═══════════
+$('btnMic').addEventListener('click', toggleMic);
+async function toggleMic() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    showToast('Prohlížeč nepodporuje Web Speech API. Použijte Chrome nebo Edge.', 'error', 6000); return;
+  }
+  state.isMicOn = !state.isMicOn;
+  if (state.isMicOn) {
+    sttPanel.style.display = 'flex'; mainArea.classList.add('split');
+    $('btnMic').classList.add('btn-danger'); await startAudioVisualization(); startSTT();
+  } else {
+    stopSTT(); stopAudioVisualization();
+    sttPanel.style.display = 'none'; mainArea.classList.remove('split');
+    $('btnMic').classList.remove('btn-danger');
+  }
+}
+
+function startSTT() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  state.recognition = new SR();
+  state.recognition.continuous = true;
+  state.recognition.interimResults = true;
+  state.recognition.lang = state.sttLang;
+  sttDot.classList.add('active'); sttStatus.textContent = 'Naslouchám...';
+
+  state.recognition.onresult = (event) => {
+    let interim = '', final = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) final += t + ' ';
+      else interim += t;
+    }
+    if (final) {
+      state.sttTranscript += final;
+      if (state.mode === 'tracking') matchSpokenWords(final, true);
+    }
+    if (interim && state.mode === 'tracking') matchSpokenWords(interim, false);
+
+    // Voice-activated scroll
+    if (state.mode === 'voice' && state.isPlaying && (interim || final)) {
+      if (!state.voiceScrollActive) { state.voiceScrollActive = true; startVoiceScroll(); }
+      clearTimeout(state._voiceTimeout);
+      state._voiceTimeout = setTimeout(() => { state.voiceScrollActive = false; stopScroll(); }, 800);
+    }
+    state.sttInterim = interim; renderSTTText();
+  };
+
+  state.recognition.onerror = (event) => {
+    if (event.error === 'no-speech') return;
+    sttStatus.textContent = `Chyba: ${event.error}`;
+  };
+  state.recognition.onend = () => {
+    if (state.mode === 'voice') { state.voiceScrollActive = false; stopScroll(); }
+    if (state.isMicOn) { try { state.recognition.start(); } catch(e) {} }
+  };
+  try { state.recognition.start(); } catch(e) {}
+}
+
+function startVoiceScroll() {
+  stopScroll();
+  state.scrollInterval = setInterval(() => { prompter.scrollTop += state.speed; }, 16);
+}
+
+function stopSTT() {
+  if (state.recognition) { state.isMicOn = false; state.recognition.stop(); state.recognition = null; }
+  sttDot.classList.remove('active'); sttStatus.textContent = 'Neaktivní';
+}
+
+function renderSTTText() {
+  let h = '';
+  if (state.sttTranscript) h += state.sttTranscript;
+  if (state.sttInterim) h += `<span class="interim">${state.sttInterim}</span>`;
+  sttText.innerHTML = h || '<span style="color:var(--text-dim)">Začněte mluvit...</span>';
+  sttBody.scrollTop = sttBody.scrollHeight;
+}
+
+// ═══════════ WORD MATCHING + OFF-SCRIPT ═══════════
+function matchSpokenWords(transcript, isFinal) {
+  const spoken = transcript.split(/\s+/).map(w => normalizeWord(w)).filter(w => w);
+  if (!spoken.length) return;
+
+  const base = Math.max(0, state.confirmedIndex + 1);
+  let search = base, lastMatch = state.confirmedIndex, matched = 0;
+
+  for (const s of spoken) {
+    const window = s.length <= 2 ? 8 : 15;
+    const end = Math.min(search + window, state.words.length);
+    for (let i = search; i < end; i++) {
+      if (state.wordIsHint[i]) continue;
+      const w = state.words[i], d = levenshtein(w, s);
+      const isMatch = s.length <= 1 ? (w === s) :
+                      s.length <= 3 ? (w === s || d <= 1) :
+                      (w === s || d <= 1 || (s.length > 4 && d <= 2));
+      if (isMatch) { lastMatch = i; search = i + 1; matched++; break; }
+    }
+  }
+
+  // Off-script detection: only from FINAL results, use consecutive zero-match count
+  if (isFinal) {
+    if (matched > 0) {
+      state.missCount = 0; // any match = back on script
+      state.isOffScript = false;
+      offscriptBadge.classList.remove('visible');
+    } else {
+      state.missCount++;
+      // Need 3+ consecutive final results with zero matches to trigger off-script
+      if (state.missCount >= 3) {
+        state.isOffScript = true;
+        offscriptBadge.classList.add('visible');
+        return; // don't advance
+      }
+    }
+  } else {
+    // Interim: if we got matches, clear off-script
+    if (matched > 0) {
+      state.missCount = 0;
+      state.isOffScript = false;
+      offscriptBadge.classList.remove('visible');
+    }
+    // Interim never triggers off-script
+  }
+
+  if (isFinal) { state.confirmedIndex = lastMatch; state.tentativeIndex = lastMatch; }
+  else if (lastMatch > state.confirmedIndex) { state.tentativeIndex = lastMatch; }
+
+  state.spokenIndex = Math.max(state.confirmedIndex, state.tentativeIndex);
+
+  // Update current cue
+  for (let i = state.cues.length - 1; i >= 0; i--) {
+    if (state.spokenIndex >= state.cues[i].index) { state.currentCue = i; break; }
+  }
+  updateCueLabel(); updateHighlights(); scrollToCurrentWord();
+}
+
+function updateHighlights() {
+  prompterText.querySelectorAll('.word').forEach(el => {
+    const i = parseInt(el.dataset.idx);
+    el.className = i < state.spokenIndex ? 'word spoken' : i === state.spokenIndex ? 'word current' : 'word';
+  });
+}
+
+function scrollToCurrentWord() {
+  const el = prompterText.querySelector('.word.current');
+  if (!el) return;
+  const focusY = prompterWrap.offsetHeight * state.focusPercent;
+  const target = el.offsetTop - prompter.offsetTop - focusY;
+  const diff = Math.abs(prompter.scrollTop - target);
+  if (diff > 20) prompter.scrollTo({ top: target, behavior: diff > 300 ? 'auto' : 'smooth' });
+}
+
+function levenshtein(a, b) {
+  if (!a || !b) return Math.max((a||'').length, (b||'').length);
+  const m = [];
+  for (let i = 0; i <= b.length; i++) m[i] = [i];
+  for (let j = 0; j <= a.length; j++) m[0][j] = j;
+  for (let i = 1; i <= b.length; i++)
+    for (let j = 1; j <= a.length; j++)
+      m[i][j] = Math.min(m[i-1][j]+1, m[i][j-1]+1, m[i-1][j-1] + (b[i-1]===a[j-1]?0:1));
+  return m[b.length][a.length];
+}
+
+// ═══════════ AUDIO VIZ ═══════════
+function initWaveformBars() { waveform.innerHTML=''; for(let i=0;i<40;i++){const b=document.createElement('div');b.className='wave-bar';waveform.appendChild(b);} }
+async function startAudioVisualization() {
+  try {
+    state.mediaStream = await navigator.mediaDevices.getUserMedia(getAudioConstraints());
+    populateAudioDevices();
+    state.audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    state.analyser = state.audioCtx.createAnalyser(); state.analyser.fftSize = 128;
+    state.audioCtx.createMediaStreamSource(state.mediaStream).connect(state.analyser);
+    state.mediaStream.getAudioTracks()[0].addEventListener('ended', async () => {
+      if (state.isMicOn) {
+        state.selectedAudioDeviceId = ''; audioDeviceSelect.value = '';
+        stopAudioVisualization(); await startAudioVisualization();
+        stopSTT(); startSTT();
+      }
+    });
+    drawWaveform();
+  } catch(e) {
+    if (state.selectedAudioDeviceId) {
+      state.selectedAudioDeviceId = ''; audioDeviceSelect.value = '';
+      try {
+        state.mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+        populateAudioDevices();
+        state.audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+        state.analyser = state.audioCtx.createAnalyser(); state.analyser.fftSize = 128;
+        state.audioCtx.createMediaStreamSource(state.mediaStream).connect(state.analyser);
+        drawWaveform();
+      } catch(e2) {}
+    }
+  }
+}
+function drawWaveform() {
+  if (!state.isMicOn || !state.analyser) return;
+  const bars = waveform.querySelectorAll('.wave-bar'), data = new Uint8Array(state.analyser.frequencyBinCount);
+  state.analyser.getByteFrequencyData(data);
+  const step = Math.floor(data.length / bars.length);
+  bars.forEach((b,i) => { const v=data[i*step]||0; b.style.height=Math.max(3,(v/255)*36)+'px'; b.style.opacity=0.3+(v/255)*0.7; });
+  requestAnimationFrame(drawWaveform);
+}
+function stopAudioVisualization() {
+  if (state.mediaStream) { state.mediaStream.getTracks().forEach(t=>t.stop()); state.mediaStream=null; }
+  if (state.audioCtx) { state.audioCtx.close(); state.audioCtx=null; state.analyser=null; }
+}
+
+// ═══════════ SCROLL OVERRIDE ═══════════
+prompter.addEventListener('wheel', () => {
+  if (state.isPlaying && state.mode === 'auto') {
+    stopScroll(); clearTimeout(state._scrollResume);
+    state._scrollResume = setTimeout(() => { if (state.isPlaying && state.mode === 'auto') startByMode(); }, 2000);
+  }
+});
+
+// ═══════════ START ═══════════
+bootstrap().catch(err => console.error('Bootstrap failed:', err));
+renderSTTText();
+</script>
+</body>
+</html>

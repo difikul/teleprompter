@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teleprompter</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #12121a;
+  --surface-2: #1a1a26;
+  --border: #2a2a3a;
+  --text: #e8e8f0;
+  --text-dim: #6a6a80;
+  --accent: #00e5a0;
+  --accent-glow: rgba(0, 229, 160, 0.15);
+  --accent-dim: #00b87f;
+  --danger: #ff4466;
+  --danger-glow: rgba(255, 68, 102, 0.15);
+  --hint-color: #ffaa33;
+  --offscript: #ff6b6b;
+}
+
+html, body {
+  height: 100%;
+  font-family: 'Outfit', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+}
+
+/* ── Header ── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  z-index: 10;
+  gap: 12px;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.logo-icon {
+  width: 28px; height: 28px; background: var(--accent); border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--bg); font-size: 14px; font-weight: 700;
+}
+
+.controls {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
+}
+
+.btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; font-weight: 500;
+  cursor: pointer; transition: all 0.2s; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn-accent { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+.btn-accent:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--bg); }
+.btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn-danger:hover { background: #e63355; border-color: #e63355; color: #fff; }
+.btn-icon { padding: 7px 9px; font-size: 1rem; }
+.btn svg { width: 15px; height: 15px; fill: currentColor; }
+
+.header-select {
+  padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font-family: 'Outfit', sans-serif; font-size: 0.82rem; cursor: pointer; outline: none;
+}
+.header-select:hover { border-color: var(--accent); }
+
+/* ── Main ── */
+.main { display: grid; grid-template-columns: 1fr; overflow: hidden; position: relative; }
+.main.split { grid-template-columns: 1fr 340px; }
+
+/* ── Prompter ── */
+.prompter-wrap { position: relative; overflow: hidden; }
+
+.prompter-overlay-top, .prompter-overlay-bottom {
+  position: absolute; left: 0; right: 0; height: 100px; z-index: 5; pointer-events: none;
+}
+.prompter-overlay-top { top: 0; background: linear-gradient(to bottom, var(--bg) 0%, transparent 100%); }
+.prompter-overlay-bottom { bottom: 0; background: linear-gradient(to top, var(--bg) 0%, transparent 100%); }
+
+.focus-line {
+  position: absolute; left: 0; right: 0; height: 3px;
+  background: var(--accent); opacity: 0.5; z-index: 6;
+  cursor: ns-resize; box-shadow: 0 0 20px var(--accent-glow); transition: opacity 0.2s;
+}
+.focus-line:hover { opacity: 0.8; }
+.focus-line::before {
+  content: '⬍'; position: absolute; right: 12px; top: -10px;
+  font-size: 10px; color: var(--accent); opacity: 0; transition: opacity 0.2s;
+}
+.focus-line:hover::before { opacity: 1; }
+
+.offscript-badge {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: var(--offscript); color: #fff; padding: 6px 18px; border-radius: 20px;
+  font-size: 0.8rem; font-weight: 600; z-index: 8;
+  opacity: 0; transition: opacity 0.3s; pointer-events: none;
+}
+.offscript-badge.visible { opacity: 1; }
+
+.prompter {
+  height: 100%; overflow-y: auto; scroll-behavior: auto;
+  scrollbar-width: none; -ms-overflow-style: none;
+}
+.prompter::-webkit-scrollbar { display: none; }
+.prompter-content { padding: 35vh 60px 60vh 60px; max-width: 900px; margin: 0 auto; }
+
+.prompter-text {
+  font-size: 2.4rem; line-height: 1.65; font-weight: 400;
+  color: var(--text); letter-spacing: 0.01em; word-spacing: 0.05em; user-select: none;
+}
+
+.prompter-text .word {
+  display: inline; transition: background 0.15s, color 0.15s;
+  border-radius: 3px; padding: 1px 2px; margin: 0 -2px; cursor: pointer;
+}
+.prompter-text .word:hover { background: rgba(255,255,255,0.08); }
+.prompter-text .word.spoken { color: var(--accent); opacity: 0.55; }
+.prompter-text .word.current { background: var(--accent); color: var(--bg); font-weight: 600; opacity: 1; }
+
+.prompter-text .hint {
+  display: inline; color: var(--hint-color); font-style: italic;
+  opacity: 0.7; font-size: 0.85em; padding: 0 4px; cursor: default;
+}
+
+.prompter-text .cue-marker {
+  display: block; margin: 12px 0; padding: 4px 14px;
+  background: rgba(255, 170, 51, 0.1); border-left: 3px solid var(--hint-color);
+  color: var(--hint-color); font-size: 0.7em; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; border-radius: 0 4px 4px 0;
+}
+.prompter-text .cue-marker:hover { background: rgba(255, 170, 51, 0.2); }
+
+/* ── Editor ── */
+.editor-wrap { display: none; height: 100%; overflow: hidden; }
+.editor-wrap.visible { display: flex; flex-direction: column; }
+.editor { flex: 1; padding: 40px 60px; max-width: 900px; margin: 0 auto; width: 100%; overflow-y: auto; }
+.editor textarea {
+  width: 100%; height: 100%; background: transparent; border: none; outline: none;
+  color: var(--text); font-family: 'JetBrains Mono', monospace;
+  font-size: 1.05rem; line-height: 1.8; resize: none; letter-spacing: 0.02em;
+}
+.editor textarea::placeholder { color: var(--text-dim); }
+
+.editor-help {
+  padding: 12px 60px 20px; max-width: 900px; margin: 0 auto; width: 100%;
+  font-size: 0.78rem; color: var(--text-dim); line-height: 1.6;
+  border-top: 1px solid var(--border);
+}
+.editor-help code {
+  background: var(--surface-2); padding: 2px 6px; border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.85em; color: var(--hint-color);
+}
+
+/* ── STT Panel ── */
+.stt-panel {
+  border-left: 1px solid var(--border); background: var(--surface);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.stt-header {
+  padding: 14px 18px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.stt-header h3 { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+.stt-indicator { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; color: var(--text-dim); }
+.stt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); transition: background 0.3s; }
+.stt-dot.active { background: var(--danger); box-shadow: 0 0 8px var(--danger-glow); animation: pulse-dot 1.2s ease-in-out infinite; }
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.stt-body { flex: 1; overflow-y: auto; padding: 16px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.stt-text { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; line-height: 1.7; color: var(--text-dim); }
+.stt-text .interim { color: var(--accent); opacity: 0.7; font-style: italic; }
+.stt-waveform { height: 44px; padding: 6px 18px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 2px; }
+.wave-bar { flex: 1; max-width: 4px; background: var(--accent); border-radius: 2px; height: 4px; transition: height 0.1s; opacity: 0.5; }
+
+/* ── Footer ── */
+.footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 20px; border-top: 1px solid var(--border);
+  background: var(--surface); gap: 12px; flex-wrap: wrap;
+}
+.footer-group { display: flex; align-items: center; gap: 8px; }
+.footer label { font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+.speed-slider { -webkit-appearance: none; width: 110px; height: 4px; background: var(--border); border-radius: 2px; outline: none; }
+.speed-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: var(--accent); border-radius: 50%; cursor: pointer; }
+.speed-slider::-moz-range-thumb { width: 14px; height: 14px; background: var(--accent); border-radius: 50%; cursor: pointer; border: none; }
+.mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; color: var(--accent); }
+.font-btn {
+  width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2);
+  color: var(--text); cursor: pointer; font-size: 0.82rem; font-weight: 600; transition: all 0.2s;
+}
+.font-btn:hover { border-color: var(--accent); color: var(--accent); }
+.toggle-switch {
+  position: relative; width: 34px; height: 18px; background: var(--border);
+  border-radius: 9px; cursor: pointer; transition: background 0.3s;
+}
+.toggle-switch.active { background: var(--accent); }
+.toggle-switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; background: #fff; border-radius: 50%; transition: transform 0.3s;
+}
+.toggle-switch.active::after { transform: translateX(16px); }
+
+.timer-display {
+  font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; color: var(--text);
+  min-width: 65px; text-align: center; padding: 4px 10px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer; transition: border-color 0.2s;
+}
+.timer-display:hover { border-color: var(--accent); }
+.timer-display.running { color: var(--accent); border-color: var(--accent); }
+
+.status { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: var(--text-dim); display: flex; align-items: center; gap: 10px; }
+.cue-nav { display: flex; align-items: center; gap: 4px; }
+.cue-nav .btn { padding: 5px 10px; font-size: 0.75rem; }
+
+/* Fullscreen & mirror */
+.app.fullscreen .header, .app.fullscreen .footer { display: none; }
+.app.fullscreen .prompter-content { padding-left: 80px; padding-right: 80px; }
+.prompter-wrap.mirrored .prompter-content { transform: scaleX(-1); }
+
+.kbd-hint {
+  position: absolute; bottom: 16px; right: 16px; z-index: 8;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.65rem;
+  color: var(--text-dim); opacity: 0.4; line-height: 1.8; text-align: right; pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  .prompter-content { padding: 30vh 24px 50vh 24px; }
+  .prompter-text { font-size: 1.6rem; }
+  .main.split { grid-template-columns: 1fr; grid-template-rows: 1fr 200px; }
+  .stt-panel { border-left: none; border-top: 1px solid var(--border); }
+  .controls .btn span.label { display: none; }
+  .kbd-hint { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <div class="header">
+    <div class="logo"><div class="logo-icon">T</div><span>Teleprompter</span></div>
+    <div class="controls">
+      <select class="header-select" id="modeSelect" title="Režim scrollování">
+        <option value="manual">Manuální</option>
+        <option value="auto">Auto-scroll</option>
+        <option value="voice">Voice-scroll</option>
+        <option value="tracking" selected>Word tracking</option>
+      </select>
+      <select class="header-select" id="langSelect" title="Jazyk STT">
+        <option value="cs-CZ">Čeština</option>
+        <option value="sk-SK">Slovenština</option>
+        <option value="en-US">English US</option>
+        <option value="en-GB">English UK</option>
+        <option value="de-DE">Deutsch</option>
+        <option value="fr-FR">Français</option>
+        <option value="es-ES">Español</option>
+        <option value="it-IT">Italiano</option>
+        <option value="pl-PL">Polski</option>
+        <option value="pt-BR">Português</option>
+        <option value="nl-NL">Nederlands</option>
+        <option value="uk-UA">Українська</option>
+        <option value="ru-RU">Русский</option>
+        <option value="ja-JP">日本語</option>
+        <option value="zh-CN">中文</option>
+      </select>
+      <select class="header-select" id="audioDeviceSelect" title="Zvukový vstup">
+        <option value="">Výchozí zařízení</option>
+      </select>
+      <button class="btn" id="btnEdit" title="Upravit text">
+        <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+        <span class="label">Upravit</span>
+      </button>
+      <button class="btn" id="btnMic" title="Mikrofon">
+        <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm-1-9a1 1 0 012 0v6a1 1 0 01-2 0V5zm6 6c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
+        <span class="label">Mikrofon</span>
+      </button>
+      <button class="btn btn-accent" id="btnPlay" title="Spustit">
+        <svg viewBox="0 0 24 24" id="playIcon"><polygon points="5,3 19,12 5,21"/></svg>
+        <span class="label" id="playLabel">Spustit</span>
+      </button>
+      <button class="btn btn-icon" id="btnFullscreen" title="Celá obrazovka">
+        <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="main" id="mainArea">
+    <div class="prompter-wrap" id="prompterWrap">
+      <div class="prompter-overlay-top"></div>
+      <div class="focus-line" id="focusLine" style="top:38%"></div>
+      <div class="offscript-badge" id="offscriptBadge">&#9888; Mimo skript — vrať se k textu</div>
+      <div class="prompter" id="prompter">
+        <div class="prompter-content"><div class="prompter-text" id="prompterText"></div></div>
+      </div>
+      <div class="prompter-overlay-bottom"></div>
+      <div class="kbd-hint">SPACE play/pauza │ ← → ±5 slov │ ↑ ↓ ±15 slov │ HOME/END cue │ BACKSPACE reset timer</div>
+    </div>
+
+    <div class="editor-wrap" id="editorWrap">
+      <div class="editor"><textarea id="editorArea" placeholder="Sem vložte text pro teleprompter..."></textarea></div>
+      <div class="editor-help">
+        <strong>Syntax:</strong>&nbsp;
+        <code>[pauza]</code> <code>[podívej se do kamery]</code> — hinty (STT je ignoruje)&nbsp;&nbsp;│&nbsp;&nbsp;
+        <code>{{CUE: Název}}</code> — cue point pro navigaci&nbsp;&nbsp;│&nbsp;&nbsp;
+        Prázdné řádky = odstavce.
+      </div>
+    </div>
+
+    <div class="stt-panel" id="sttPanel" style="display:none;">
+      <div class="stt-header">
+        <h3>Rozpoznaný hlas</h3>
+        <div class="stt-indicator"><div class="stt-dot" id="sttDot"></div><span id="sttStatus">Neaktivní</span></div>
+      </div>
+      <div class="stt-body" id="sttBody"><div class="stt-text" id="sttText"></div></div>
+      <div class="stt-waveform" id="waveform"></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="footer-group">
+      <label>Rychlost</label>
+      <input type="range" class="speed-slider" id="speedSlider" min="0.5" max="8" step="0.5" value="2">
+      <span class="mono" id="speedValue">2.0×</span>
+    </div>
+    <div class="footer-group">
+      <label>Písmo</label>
+      <button class="font-btn" id="fontDown">−</button>
+      <span class="mono" id="fontSizeVal" style="min-width:30px;text-align:center;">2.4</span>
+      <button class="font-btn" id="fontUp">+</button>
+    </div>
+    <div class="footer-group">
+      <label>Zrcadlo</label>
+      <div class="toggle-switch" id="mirrorToggle"></div>
+    </div>
+    <div class="footer-group cue-nav" id="cueNav" style="display:none;">
+      <label>Cue</label>
+      <button class="btn" id="cuePrev">&#9664;</button>
+      <span class="mono" id="cueLabel" style="min-width:60px;text-align:center;font-size:0.72rem;">—</span>
+      <button class="btn" id="cueNext">&#9654;</button>
+    </div>
+    <div class="footer-group">
+      <div class="timer-display" id="timerDisplay" title="Klik = start/stop, Backspace = reset">00:00</div>
+    </div>
+    <div class="status">
+      <span id="wordCount">0 slov</span>
+      <span id="timeEstimate">~0 min</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════ STATE ═══════════
+const state = {
+  text: '', isPlaying: false, isEditing: false, isMicOn: false, isMirrored: false,
+  speed: 2, fontSize: 2.4, focusPercent: 0.38, scrollInterval: null, recognition: null,
+  words: [], wordIsHint: [], spokenIndex: -1, confirmedIndex: -1, tentativeIndex: -1,
+  missCount: 0, isOffScript: false,
+  sttTranscript: '', sttInterim: '', sttLang: 'cs-CZ',
+  audioCtx: null, analyser: null, mediaStream: null, selectedAudioDeviceId: '',
+  mode: 'tracking', voiceScrollActive: false,
+  timerRunning: false, timerStart: 0, timerElapsed: 0, timerInterval: null,
+  cues: [], currentCue: -1,
+};
+
+// ═══════════ ELEMENTS ═══════════
+const $ = id => document.getElementById(id);
+const app=$('app'), prompter=$('prompter'), prompterText=$('prompterText'), prompterWrap=$('prompterWrap'),
+  editorWrap=$('editorWrap'), editorArea=$('editorArea'), mainArea=$('mainArea'),
+  sttPanel=$('sttPanel'), sttText=$('sttText'), sttDot=$('sttDot'), sttStatus=$('sttStatus'),
+  sttBody=$('sttBody'), speedSlider=$('speedSlider'), speedValue=$('speedValue'),
+  playLabel=$('playLabel'), playIcon=$('playIcon'), waveform=$('waveform'),
+  fontSizeVal=$('fontSizeVal'), mirrorToggle=$('mirrorToggle'), wordCount=$('wordCount'),
+  timeEstimate=$('timeEstimate'), focusLine=$('focusLine'), offscriptBadge=$('offscriptBadge'),
+  timerDisplay=$('timerDisplay'), langSelect=$('langSelect'), modeSelect=$('modeSelect'),
+  cueNav=$('cueNav'), cueLabel=$('cueLabel'), audioDeviceSelect=$('audioDeviceSelect');
+
+// ═══════════ DEFAULT TEXT ═══════════
+const defaultText = `{{CUE: Úvod}}
+Vítejte v Teleprompter aplikaci.
+
+Toto je ukázkový text, který můžete nahradit vlastním scénářem. Stačí kliknout na tlačítko Upravit v horní liště a vložit svůj text.
+
+[pauza — nadechni se]
+
+{{CUE: Funkce}}
+Teleprompter nabízí čtyři režimy scrollování. Manuální režim vám dává plnou kontrolu. Auto-scroll posouvá text konstantní rychlostí. Voice-activated scrolluje, dokud mluvíte, a zastaví se, když jste ticho. Word tracking sleduje vaši řeč a zvýrazňuje odpovídající slova.
+
+[podívej se do kamery]
+
+Funkce Mikrofon aktivuje rozpoznávání řeči přímo v prohlížeči. Aplikace sleduje, co říkáte, a zvýrazňuje odpovídající slova v textu. Když se odchýlíte od skriptu, teleprompter to detekuje a počká, až se vrátíte.
+
+{{CUE: Tipy}}
+Klikněte na libovolné slovo v textu pro přeskok na danou pozici. Použijte hranaté závorky pro inline hinty, které se zobrazí, ale rozpoznávání je ignoruje. Dvojité složené závorky vytvoří cue pointy pro rychlou navigaci.
+
+[závěrečný pohled do kamery]
+
+Hodně štěstí s vaším natáčením!`;
+
+// ═══════════ INIT ═══════════
+function init() {
+  state.text = defaultText;
+  editorArea.value = state.text;
+  renderText();
+  updateStats();
+  initWaveformBars();
+  updateModeUI();
+  populateAudioDevices();
+}
+
+// ═══════════ RENDER TEXT ═══════════
+function renderText() {
+  const raw = state.text.trim();
+  if (!raw) {
+    prompterText.innerHTML = '<span style="color:var(--text-dim)">Vložte text pomocí tlačítka Upravit...</span>';
+    state.words = []; state.wordIsHint = []; state.cues = [];
+    return;
+  }
+  state.words = []; state.wordIsHint = []; state.cues = [];
+  let html = '', wordIdx = 0;
+  const paragraphs = raw.split(/\n\s*\n/);
+
+  paragraphs.forEach((para, pi) => {
+    if (pi > 0) html += '<br><br>';
+    para.split('\n').forEach((line, li) => {
+      if (li > 0) html += '<br>';
+      const trimmed = line.trim();
+      // CUE marker
+      const cueMatch = trimmed.match(/^\{\{CUE:\s*(.+?)\}\}$/);
+      if (cueMatch) {
+        state.cues.push({ index: wordIdx, label: cueMatch[1] });
+        html += `<span class="cue-marker" data-cue-idx="${state.cues.length-1}">&#9654; ${cueMatch[1]}</span>`;
+        return;
+      }
+      // Process tokens
+      let rem = trimmed;
+      while (rem.length > 0) {
+        const hintM = rem.match(/^\[([^\]]+)\]/);
+        if (hintM) {
+          html += `<span class="hint">[${hintM[1]}]</span> `;
+          rem = rem.slice(hintM[0].length).trimStart();
+          continue;
+        }
+        const wordM = rem.match(/^(\S+)/);
+        if (wordM) {
+          const w = wordM[1];
+          const cls = wordIdx < state.spokenIndex ? 'word spoken' : wordIdx === state.spokenIndex ? 'word current' : 'word';
+          html += `<span class="${cls}" data-idx="${wordIdx}">${w}</span> `;
+          state.words.push(normalizeWord(w));
+          state.wordIsHint.push(false);
+          wordIdx++;
+          rem = rem.slice(w.length).trimStart();
+        } else { rem = ''; }
+      }
+    });
+  });
+  prompterText.innerHTML = html;
+  cueNav.style.display = state.cues.length > 0 ? 'flex' : 'none';
+  updateCueLabel();
+
+  // Click handlers
+  prompterText.querySelectorAll('.word').forEach(el => {
+    el.addEventListener('click', () => jumpToWord(parseInt(el.dataset.idx)));
+  });
+  prompterText.querySelectorAll('.cue-marker').forEach(el => {
+    el.addEventListener('click', () => jumpToCue(parseInt(el.dataset.cueIdx)));
+  });
+}
+
+function normalizeWord(str) {
+  return str.toLowerCase().replace(/[^a-záčďéěíňóřšťúůýž0-9]/gi, '').trim();
+}
+
+function updateStats() {
+  const wc = state.words.length;
+  wordCount.textContent = `${wc} slov`;
+  timeEstimate.textContent = `~${Math.round(wc/150)} min`;
+}
+
+// ═══════════ JUMP TO WORD ═══════════
+function jumpToWord(idx) {
+  state.spokenIndex = idx; state.confirmedIndex = idx; state.tentativeIndex = idx;
+  state.missCount = 0; state.isOffScript = false;
+  offscriptBadge.classList.remove('visible');
+  updateHighlights(); scrollToCurrentWord();
+}
+
+// ═══════════ CUE NAVIGATION ═══════════
+function jumpToCue(ci) {
+  if (ci < 0 || ci >= state.cues.length) return;
+  state.currentCue = ci;
+  jumpToWord(state.cues[ci].index);
+  updateCueLabel();
+}
+function updateCueLabel() {
+  if (!state.cues.length) { cueLabel.textContent = '—'; return; }
+  cueLabel.textContent = state.currentCue >= 0 && state.currentCue < state.cues.length
+    ? state.cues[state.currentCue].label : `${state.cues.length} cue`;
+}
+$('cuePrev').addEventListener('click', () => jumpToCue(Math.max(0, state.currentCue - 1)));
+$('cueNext').addEventListener('click', () => jumpToCue(Math.min(state.cues.length - 1, state.currentCue + 1)));
+
+// ═══════════ EDITOR ═══════════
+$('btnEdit').addEventListener('click', () => {
+  state.isEditing = !state.isEditing;
+  if (state.isEditing) {
+    if (state.isPlaying) togglePlay();
+    editorWrap.classList.add('visible'); prompterWrap.style.display = 'none';
+    editorArea.value = state.text; editorArea.focus();
+    $('btnEdit').innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg><span class="label">Hotovo</span>';
+  } else {
+    state.text = editorArea.value;
+    state.spokenIndex = -1; state.confirmedIndex = -1; state.tentativeIndex = -1;
+    state.missCount = 0; state.isOffScript = false; offscriptBadge.classList.remove('visible');
+    state.sttTranscript = '';
+    renderText(); updateStats();
+    editorWrap.classList.remove('visible'); prompterWrap.style.display = '';
+    $('btnEdit').innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg><span class="label">Upravit</span>';
+  }
+});
+
+// ═══════════ MODE ═══════════
+modeSelect.addEventListener('change', () => {
+  state.mode = modeSelect.value; updateModeUI();
+  if (state.isPlaying) { stopScroll(); startByMode(); }
+});
+function updateModeUI() {
+  speedSlider.parentElement.style.opacity = (state.mode === 'auto' || state.mode === 'voice') ? '1' : '0.35';
+}
+
+// ═══════════ PLAY / PAUSE ═══════════
+$('btnPlay').addEventListener('click', togglePlay);
+function togglePlay() {
+  state.isPlaying = !state.isPlaying;
+  if (state.isPlaying) {
+    playLabel.textContent = 'Pauza';
+    playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+    startByMode();
+    if (!state.timerRunning) startTimer();
+  } else {
+    playLabel.textContent = 'Spustit';
+    playIcon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+    stopScroll();
+  }
+}
+function startByMode() {
+  stopScroll();
+  if (state.mode === 'auto') {
+    state.scrollInterval = setInterval(() => { prompter.scrollTop += state.speed; }, 16);
+  }
+}
+function stopScroll() {
+  if (state.scrollInterval) { clearInterval(state.scrollInterval); state.scrollInterval = null; }
+}
+
+// ═══════════ SPEED ═══════════
+speedSlider.addEventListener('input', () => {
+  state.speed = parseFloat(speedSlider.value);
+  speedValue.textContent = state.speed.toFixed(1) + '×';
+  if (state.isPlaying && state.mode === 'auto') { stopScroll(); startByMode(); }
+});
+
+// ═══════════ FONT SIZE ═══════════
+$('fontUp').addEventListener('click', () => { state.fontSize = Math.min(6, state.fontSize + 0.2); applyFontSize(); });
+$('fontDown').addEventListener('click', () => { state.fontSize = Math.max(1, state.fontSize - 0.2); applyFontSize(); });
+function applyFontSize() { fontSizeVal.textContent = state.fontSize.toFixed(1); prompterText.style.fontSize = state.fontSize + 'rem'; }
+
+// ═══════════ MIRROR ═══════════
+mirrorToggle.addEventListener('click', () => {
+  state.isMirrored = !state.isMirrored;
+  mirrorToggle.classList.toggle('active', state.isMirrored);
+  prompterWrap.classList.toggle('mirrored', state.isMirrored);
+});
+
+// ═══════════ FULLSCREEN ═══════════
+$('btnFullscreen').addEventListener('click', () => {
+  if (!document.fullscreenElement) { document.documentElement.requestFullscreen(); app.classList.add('fullscreen'); }
+  else { document.exitFullscreen(); app.classList.remove('fullscreen'); }
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) app.classList.remove('fullscreen'); });
+
+// ═══════════ DRAGGABLE FOCUS LINE ═══════════
+let isDragging = false;
+focusLine.addEventListener('mousedown', e => { isDragging = true; e.preventDefault(); });
+document.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const rect = prompterWrap.getBoundingClientRect();
+  const pct = Math.max(0.1, Math.min(0.85, (e.clientY - rect.top) / rect.height));
+  state.focusPercent = pct;
+  focusLine.style.top = (pct * 100) + '%';
+});
+document.addEventListener('mouseup', () => { isDragging = false; });
+
+// ═══════════ TIMER ═══════════
+timerDisplay.addEventListener('click', () => { state.timerRunning ? stopTimer() : startTimer(); });
+function startTimer() {
+  state.timerRunning = true; state.timerStart = Date.now() - state.timerElapsed;
+  timerDisplay.classList.add('running');
+  state.timerInterval = setInterval(() => {
+    const s = Math.floor((Date.now() - state.timerStart) / 1000);
+    timerDisplay.textContent = String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+  }, 200);
+}
+function stopTimer() {
+  state.timerRunning = false; state.timerElapsed = Date.now() - state.timerStart;
+  timerDisplay.classList.remove('running');
+  if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+}
+function resetTimer() { stopTimer(); state.timerElapsed = 0; timerDisplay.textContent = '00:00'; }
+
+// ═══════════ KEYBOARD ═══════════
+document.addEventListener('keydown', e => {
+  if (state.isEditing) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.key === 'Escape' && document.fullscreenElement) document.exitFullscreen();
+  if (e.key === 'Backspace') { e.preventDefault(); resetTimer(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); jumpToWord(Math.max(0, state.spokenIndex - 5)); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); jumpToWord(Math.min(state.words.length - 1, state.spokenIndex + 5)); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); jumpToWord(Math.max(0, state.spokenIndex - 15)); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); jumpToWord(Math.min(state.words.length - 1, state.spokenIndex + 15)); }
+  if (e.key === 'Home') { e.preventDefault(); jumpToCue(Math.max(0, state.currentCue - 1)); }
+  if (e.key === 'End') { e.preventDefault(); jumpToCue(Math.min(state.cues.length - 1, state.currentCue + 1)); }
+});
+
+// ═══════════ LANGUAGE ═══════════
+langSelect.addEventListener('change', () => {
+  state.sttLang = langSelect.value;
+  if (state.isMicOn) { stopSTT(); startSTT(); }
+});
+
+// ═══════════ AUDIO DEVICE ═══════════
+async function populateAudioDevices() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const audioInputs = devices.filter(d => d.kind === 'audioinput');
+  const prev = audioDeviceSelect.value;
+  audioDeviceSelect.innerHTML = '<option value="">Výchozí zařízení</option>';
+  audioInputs.forEach((d, i) => {
+    if (!d.deviceId) return;
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || `Mikrofon ${i + 1}`;
+    audioDeviceSelect.appendChild(opt);
+  });
+  audioDeviceSelect.value = [...audioDeviceSelect.options].some(o => o.value === prev) ? prev : '';
+  state.selectedAudioDeviceId = audioDeviceSelect.value;
+}
+
+function getAudioConstraints() {
+  return state.selectedAudioDeviceId
+    ? { audio: { deviceId: { exact: state.selectedAudioDeviceId } } }
+    : { audio: true };
+}
+
+audioDeviceSelect.addEventListener('change', async () => {
+  state.selectedAudioDeviceId = audioDeviceSelect.value;
+  if (state.isMicOn) {
+    stopSTT(); stopAudioVisualization();
+    await startAudioVisualization();
+    startSTT();
+  }
+});
+
+navigator.mediaDevices.addEventListener('devicechange', () => populateAudioDevices());
+
+// ═══════════ STT ═══════════
+$('btnMic').addEventListener('click', toggleMic);
+async function toggleMic() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    alert('Prohlížeč nepodporuje Web Speech API. Použijte Chrome nebo Edge.'); return;
+  }
+  state.isMicOn = !state.isMicOn;
+  if (state.isMicOn) {
+    sttPanel.style.display = 'flex'; mainArea.classList.add('split');
+    $('btnMic').classList.add('btn-danger'); await startAudioVisualization(); startSTT();
+  } else {
+    stopSTT(); stopAudioVisualization();
+    sttPanel.style.display = 'none'; mainArea.classList.remove('split');
+    $('btnMic').classList.remove('btn-danger');
+  }
+}
+
+function startSTT() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  state.recognition = new SR();
+  state.recognition.continuous = true;
+  state.recognition.interimResults = true;
+  state.recognition.lang = state.sttLang;
+  sttDot.classList.add('active'); sttStatus.textContent = 'Naslouchám...';
+
+  state.recognition.onresult = (event) => {
+    let interim = '', final = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) final += t + ' ';
+      else interim += t;
+    }
+    if (final) {
+      state.sttTranscript += final;
+      if (state.mode === 'tracking') matchSpokenWords(final, true);
+    }
+    if (interim && state.mode === 'tracking') matchSpokenWords(interim, false);
+
+    // Voice-activated scroll
+    if (state.mode === 'voice' && state.isPlaying && (interim || final)) {
+      if (!state.voiceScrollActive) { state.voiceScrollActive = true; startVoiceScroll(); }
+      clearTimeout(state._voiceTimeout);
+      state._voiceTimeout = setTimeout(() => { state.voiceScrollActive = false; stopScroll(); }, 800);
+    }
+    state.sttInterim = interim; renderSTTText();
+  };
+
+  state.recognition.onerror = (event) => {
+    if (event.error === 'no-speech') return;
+    sttStatus.textContent = `Chyba: ${event.error}`;
+  };
+  state.recognition.onend = () => {
+    if (state.mode === 'voice') { state.voiceScrollActive = false; stopScroll(); }
+    if (state.isMicOn) { try { state.recognition.start(); } catch(e) {} }
+  };
+  try { state.recognition.start(); } catch(e) {}
+}
+
+function startVoiceScroll() {
+  stopScroll();
+  state.scrollInterval = setInterval(() => { prompter.scrollTop += state.speed; }, 16);
+}
+
+function stopSTT() {
+  if (state.recognition) { state.isMicOn = false; state.recognition.stop(); state.recognition = null; }
+  sttDot.classList.remove('active'); sttStatus.textContent = 'Neaktivní';
+}
+
+function renderSTTText() {
+  let h = '';
+  if (state.sttTranscript) h += state.sttTranscript;
+  if (state.sttInterim) h += `<span class="interim">${state.sttInterim}</span>`;
+  sttText.innerHTML = h || '<span style="color:var(--text-dim)">Začněte mluvit...</span>';
+  sttBody.scrollTop = sttBody.scrollHeight;
+}
+
+// ═══════════ WORD MATCHING + OFF-SCRIPT ═══════════
+function matchSpokenWords(transcript, isFinal) {
+  const spoken = transcript.split(/\s+/).map(w => normalizeWord(w)).filter(w => w);
+  if (!spoken.length) return;
+
+  const base = Math.max(0, state.confirmedIndex + 1);
+  let search = base, lastMatch = state.confirmedIndex, matched = 0;
+
+  for (const s of spoken) {
+    const window = s.length <= 2 ? 8 : 15;
+    const end = Math.min(search + window, state.words.length);
+    for (let i = search; i < end; i++) {
+      if (state.wordIsHint[i]) continue;
+      const w = state.words[i], d = levenshtein(w, s);
+      const isMatch = s.length <= 1 ? (w === s) :
+                      s.length <= 3 ? (w === s || d <= 1) :
+                      (w === s || d <= 1 || (s.length > 4 && d <= 2));
+      if (isMatch) { lastMatch = i; search = i + 1; matched++; break; }
+    }
+  }
+
+  // Off-script detection: only from FINAL results, use consecutive zero-match count
+  if (isFinal) {
+    if (matched > 0) {
+      state.missCount = 0; // any match = back on script
+      state.isOffScript = false;
+      offscriptBadge.classList.remove('visible');
+    } else {
+      state.missCount++;
+      // Need 3+ consecutive final results with zero matches to trigger off-script
+      if (state.missCount >= 3) {
+        state.isOffScript = true;
+        offscriptBadge.classList.add('visible');
+        return; // don't advance
+      }
+    }
+  } else {
+    // Interim: if we got matches, clear off-script
+    if (matched > 0) {
+      state.missCount = 0;
+      state.isOffScript = false;
+      offscriptBadge.classList.remove('visible');
+    }
+    // Interim never triggers off-script
+  }
+
+  if (isFinal) { state.confirmedIndex = lastMatch; state.tentativeIndex = lastMatch; }
+  else if (lastMatch > state.confirmedIndex) { state.tentativeIndex = lastMatch; }
+
+  state.spokenIndex = Math.max(state.confirmedIndex, state.tentativeIndex);
+
+  // Update current cue
+  for (let i = state.cues.length - 1; i >= 0; i--) {
+    if (state.spokenIndex >= state.cues[i].index) { state.currentCue = i; break; }
+  }
+  updateCueLabel(); updateHighlights(); scrollToCurrentWord();
+}
+
+function updateHighlights() {
+  prompterText.querySelectorAll('.word').forEach(el => {
+    const i = parseInt(el.dataset.idx);
+    el.className = i < state.spokenIndex ? 'word spoken' : i === state.spokenIndex ? 'word current' : 'word';
+  });
+}
+
+function scrollToCurrentWord() {
+  const el = prompterText.querySelector('.word.current');
+  if (!el) return;
+  const focusY = prompterWrap.offsetHeight * state.focusPercent;
+  const target = el.offsetTop - prompter.offsetTop - focusY;
+  const diff = Math.abs(prompter.scrollTop - target);
+  if (diff > 20) prompter.scrollTo({ top: target, behavior: diff > 300 ? 'auto' : 'smooth' });
+}
+
+function levenshtein(a, b) {
+  if (!a || !b) return Math.max((a||'').length, (b||'').length);
+  const m = [];
+  for (let i = 0; i <= b.length; i++) m[i] = [i];
+  for (let j = 0; j <= a.length; j++) m[0][j] = j;
+  for (let i = 1; i <= b.length; i++)
+    for (let j = 1; j <= a.length; j++)
+      m[i][j] = Math.min(m[i-1][j]+1, m[i][j-1]+1, m[i-1][j-1] + (b[i-1]===a[j-1]?0:1));
+  return m[b.length][a.length];
+}
+
+// ═══════════ AUDIO VIZ ═══════════
+function initWaveformBars() { waveform.innerHTML=''; for(let i=0;i<40;i++){const b=document.createElement('div');b.className='wave-bar';waveform.appendChild(b);} }
+async function startAudioVisualization() {
+  try {
+    state.mediaStream = await navigator.mediaDevices.getUserMedia(getAudioConstraints());
+    populateAudioDevices();
+    state.audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    state.analyser = state.audioCtx.createAnalyser(); state.analyser.fftSize = 128;
+    state.audioCtx.createMediaStreamSource(state.mediaStream).connect(state.analyser);
+    state.mediaStream.getAudioTracks()[0].addEventListener('ended', async () => {
+      if (state.isMicOn) {
+        state.selectedAudioDeviceId = ''; audioDeviceSelect.value = '';
+        stopAudioVisualization(); await startAudioVisualization();
+        stopSTT(); startSTT();
+      }
+    });
+    drawWaveform();
+  } catch(e) {
+    if (state.selectedAudioDeviceId) {
+      state.selectedAudioDeviceId = ''; audioDeviceSelect.value = '';
+      try {
+        state.mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+        populateAudioDevices();
+        state.audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+        state.analyser = state.audioCtx.createAnalyser(); state.analyser.fftSize = 128;
+        state.audioCtx.createMediaStreamSource(state.mediaStream).connect(state.analyser);
+        drawWaveform();
+      } catch(e2) {}
+    }
+  }
+}
+function drawWaveform() {
+  if (!state.isMicOn || !state.analyser) return;
+  const bars = waveform.querySelectorAll('.wave-bar'), data = new Uint8Array(state.analyser.frequencyBinCount);
+  state.analyser.getByteFrequencyData(data);
+  const step = Math.floor(data.length / bars.length);
+  bars.forEach((b,i) => { const v=data[i*step]||0; b.style.height=Math.max(3,(v/255)*36)+'px'; b.style.opacity=0.3+(v/255)*0.7; });
+  requestAnimationFrame(drawWaveform);
+}
+function stopAudioVisualization() {
+  if (state.mediaStream) { state.mediaStream.getTracks().forEach(t=>t.stop()); state.mediaStream=null; }
+  if (state.audioCtx) { state.audioCtx.close(); state.audioCtx=null; state.analyser=null; }
+}
+
+// ═══════════ SCROLL OVERRIDE ═══════════
+prompter.addEventListener('wheel', () => {
+  if (state.isPlaying && state.mode === 'auto') {
+    stopScroll(); clearTimeout(state._scrollResume);
+    state._scrollResume = setTimeout(() => { if (state.isPlaying && state.mode === 'auto') startByMode(); }, 2000);
+  }
+});
+
+// ═══════════ START ═══════════
+init(); renderSTTText();
+</script>
+</body>
+</html>

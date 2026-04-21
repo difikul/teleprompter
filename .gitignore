@@ -1,0 +1,40 @@
+# PyInstaller artifacts
+build/
+dist/
+*.spec.bak
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Backend runtime data (SQLite DB with user hashes)
+backend/data/
+
+# Environment / secrets
+.env
+.env.local
+*.secret
+
+# Local IDE / tool configs
+.claude/
+.vscode/
+.idea/
+
+# Archives
+*.rar
+*.zip
+*.7z
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
